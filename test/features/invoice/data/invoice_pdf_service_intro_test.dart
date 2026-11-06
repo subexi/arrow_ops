@@ -7,22 +7,31 @@ void main() {
   group('InvoicePdfService.debugBuildIntroLines', () {
     const service = InvoicePdfService();
 
-    test('adds bold EN taxfree line above gratitude for reseller no-vat customer', () {
-      final data = _documentData(
-        language: 'EN',
-        isReseller: true,
-        isNoVatCustomer: true,
-        buyerVatId: 'DE123456789',
-      );
+    test(
+      'adds bold EN taxfree line above gratitude for reseller no-vat customer',
+      () {
+        final data = _documentData(
+          language: 'EN',
+          isReseller: true,
+          isNoVatCustomer: true,
+          buyerVatId: 'DE123456789',
+        );
 
-      final lines = service.debugBuildIntroLines(data, false);
+        final lines = service.debugBuildIntroLines(data, false);
 
-      expect(lines, hasLength(2));
-      expect(lines[0].text, 'Taxfree intra-Community delivery VAT#: DE123456789');
-      expect(lines[0].bold, isTrue);
-      expect(lines[1].text, 'Thank you for your order. We charge as follows:');
-      expect(lines[1].bold, isTrue);
-    });
+        expect(lines, hasLength(2));
+        expect(
+          lines[0].text,
+          'Taxfree intra-Community delivery VAT#: DE123456789',
+        );
+        expect(lines[0].bold, isTrue);
+        expect(
+          lines[1].text,
+          'Thank you for your order. We charge as follows:',
+        );
+        expect(lines[1].bold, isTrue);
+      },
+    );
 
     test('does not add EN taxfree line when VAT-ID is missing', () {
       final data = _documentData(
@@ -35,7 +44,10 @@ void main() {
       final lines = service.debugBuildIntroLines(data, false);
 
       expect(lines, hasLength(1));
-      expect(lines.single.text, 'Thank you for your order. We charge as follows:');
+      expect(
+        lines.single.text,
+        'Thank you for your order. We charge as follows:',
+      );
     });
 
     test('does not add EN taxfree line for packing list', () {
@@ -68,7 +80,10 @@ void main() {
         'Innergemeinschaftliche Lieferung, Ihre USt.-ID: DE123456789',
       );
       expect(lines[0].bold, isFalse);
-      expect(lines[1].text, 'Wir danken für Ihre Bestellung und berechnen wie folgt:');
+      expect(
+        lines[1].text,
+        'Wir danken für Ihre Bestellung und berechnen wie folgt:',
+      );
       expect(lines[1].bold, isTrue);
     });
   });
@@ -120,10 +135,7 @@ void main() {
       final data = _documentData(
         kind: InvoiceDocumentKind.packingList,
         language: 'DE',
-        delivery: const InvoicePartyData(
-          name: 'Endkunde',
-          countryCode: 'US',
-        ),
+        delivery: const InvoicePartyData(name: 'Endkunde', countryCode: 'US'),
       );
 
       final headers = service.debugBuildLineHeaders(
@@ -134,7 +146,14 @@ void main() {
 
       expect(
         headers,
-        equals(<String>['Pos', 'Artikel', 'HTS-Code', 'Gewicht in g', 'Bezeichnung', 'Menge']),
+        equals(<String>[
+          'Pos',
+          'Artikel',
+          'HTS-Code',
+          'Gewicht in g',
+          'Bezeichnung',
+          'Menge',
+        ]),
       );
     });
 
@@ -156,56 +175,72 @@ void main() {
 
       expect(
         headers,
-        equals(<String>['Pos.', 'ID', 'HTS code', 'Weight in g', 'Description', 'Qty']),
+        equals(<String>[
+          'Pos.',
+          'ID',
+          'HTS code',
+          'Weight in g',
+          'Description',
+          'Qty',
+        ]),
       );
     });
 
-    test('does not add HTS header for packing list when delivery is inside EU', () {
-      final data = _documentData(
-        kind: InvoiceDocumentKind.packingList,
-        language: 'DE',
-        delivery: const InvoicePartyData(
-          name: 'Endkunde',
-          countryCode: 'DE',
-        ),
-      );
+    test(
+      'does not add HTS header for packing list when delivery is inside EU',
+      () {
+        final data = _documentData(
+          kind: InvoiceDocumentKind.packingList,
+          language: 'DE',
+          delivery: const InvoicePartyData(name: 'Endkunde', countryCode: 'DE'),
+        );
 
-      final headers = service.debugBuildLineHeaders(
-        data: data,
-        useGerman: true,
-        showDiscountColumn: false,
-      );
+        final headers = service.debugBuildLineHeaders(
+          data: data,
+          useGerman: true,
+          showDiscountColumn: false,
+        );
 
-      expect(headers, equals(<String>['Pos', 'Artikel', 'Bezeichnung', 'Menge']));
-    });
+        expect(
+          headers,
+          equals(<String>['Pos', 'Artikel', 'Bezeichnung', 'Menge']),
+        );
+      },
+    );
   });
 
   group('InvoicePdfService.debugBuildInvoiceHeadlineLabel', () {
     const service = InvoicePdfService();
 
-    test('uses Proforma Rechnung label for DE invoice when proforma is enabled', () {
-      final data = _documentData(
-        language: 'DE',
-        kind: InvoiceDocumentKind.invoice,
-        isProforma: true,
-      );
+    test(
+      'uses Proforma Rechnung label for DE invoice when proforma is enabled',
+      () {
+        final data = _documentData(
+          language: 'DE',
+          kind: InvoiceDocumentKind.invoice,
+          isProforma: true,
+        );
 
-      final label = service.debugBuildInvoiceHeadlineLabel(data, true);
+        final label = service.debugBuildInvoiceHeadlineLabel(data, true);
 
-      expect(label, equals('Bestellung / Proforma Rechnung-Nr.'));
-    });
+        expect(label, equals('Bestellung / Proforma Rechnung-Nr.'));
+      },
+    );
 
-    test('uses Proforma invoice label for EN invoice when proforma is enabled', () {
-      final data = _documentData(
-        language: 'EN',
-        kind: InvoiceDocumentKind.invoice,
-        isProforma: true,
-      );
+    test(
+      'uses Proforma invoice label for EN invoice when proforma is enabled',
+      () {
+        final data = _documentData(
+          language: 'EN',
+          kind: InvoiceDocumentKind.invoice,
+          isProforma: true,
+        );
 
-      final label = service.debugBuildInvoiceHeadlineLabel(data, false);
+        final label = service.debugBuildInvoiceHeadlineLabel(data, false);
 
-      expect(label, equals('Order / Proforma invoice no.'));
-    });
+        expect(label, equals('Order / Proforma invoice no.'));
+      },
+    );
   });
 
   group('InvoicePdfService.debugBuildPackingListMetaLines', () {
@@ -243,10 +278,7 @@ void main() {
 
       expect(lines, hasLength(3));
       expect(lines[0].startsWith('Warengewicht:'), isTrue);
-      expect(
-        lines[1],
-        equals('Lieferhinweis: Bitte beim Nachbarn klingeln'),
-      );
+      expect(lines[1], equals('Lieferhinweis: Bitte beim Nachbarn klingeln'));
       expect(lines[2], equals('Trackingcode: 123456789'));
     });
 
@@ -270,10 +302,7 @@ void main() {
 
       final lines = service.debugBuildPackingListMetaLines(data, true);
 
-      expect(
-        lines.where((line) => line.startsWith('Lieferhinweis:')),
-        isEmpty,
-      );
+      expect(lines.where((line) => line.startsWith('Lieferhinweis:')), isEmpty);
     });
   });
 
@@ -322,64 +351,70 @@ void main() {
       expect(bytes, isNotEmpty);
     });
 
-    test('creates non-EU packing list PDF with HTS column and item rows', () async {
-      final data = _documentData(
-        kind: InvoiceDocumentKind.packingList,
-        delivery: const InvoicePartyData(
-          name: 'John Doe',
-          street: 'Dock Road',
-          houseNumber: '7',
-          postalCode: '90210',
-          city: 'Los Angeles',
-          countryCode: 'US',
-        ),
-        totals: const InvoiceTotalsData(
-          itemsNet: 0,
-          vatRate: 0,
-          vatAmount: 0,
-          itemsGross: 0,
-          shipping: 0,
-          paypalFee: 0,
-          grandTotal: 0,
-          totalWeightInGram: 120,
-        ),
-        lines: const <InvoiceLineData>[
-          InvoiceLineData(
-            position: 1,
-            articleId: 100,
-            articleLabel: 'A-100',
-            description: 'Test item',
-            quantity: 1,
-            unitPrice: 0,
-            discountPercent: 0,
-            lineTotal: 0,
-            weightInGram: 120,
-            hts: '1234.56.78',
+    test(
+      'creates non-EU packing list PDF with HTS column and item rows',
+      () async {
+        final data = _documentData(
+          kind: InvoiceDocumentKind.packingList,
+          delivery: const InvoicePartyData(
+            name: 'John Doe',
+            street: 'Dock Road',
+            houseNumber: '7',
+            postalCode: '90210',
+            city: 'Los Angeles',
+            countryCode: 'US',
           ),
-        ],
-      );
+          totals: const InvoiceTotalsData(
+            itemsNet: 0,
+            vatRate: 0,
+            vatAmount: 0,
+            itemsGross: 0,
+            shipping: 0,
+            paypalFee: 0,
+            grandTotal: 0,
+            totalWeightInGram: 120,
+          ),
+          lines: const <InvoiceLineData>[
+            InvoiceLineData(
+              position: 1,
+              articleId: 100,
+              articleLabel: 'A-100',
+              description: 'Test item',
+              quantity: 1,
+              unitPrice: 0,
+              discountPercent: 0,
+              lineTotal: 0,
+              weightInGram: 120,
+              hts: '1234.56.78',
+            ),
+          ],
+        );
 
-      final bytes = await service.generatePdfBytes(data);
+        final bytes = await service.generatePdfBytes(data);
 
-      expect(bytes, isNotEmpty);
-    });
+        expect(bytes, isNotEmpty);
+      },
+    );
   });
 
   group('InvoicePdfService proforma shipping/payment behavior', () {
     const service = InvoicePdfService();
 
-    test('removes shipping and paypal fee from displayed totals for proforma invoice', () {
-      final data = _documentData(
-        kind: InvoiceDocumentKind.invoice,
-        isProforma: true,
-      );
+    test(
+      'removes shipping and paypal fee from displayed totals for proforma invoice',
+      () {
+        final data = _documentData(
+          kind: InvoiceDocumentKind.invoice,
+          isProforma: true,
+        );
 
-      final displayTotals = service.debugDisplayTotals(data);
+        final displayTotals = service.debugDisplayTotals(data);
 
-      expect(displayTotals.shipping, 0);
-      expect(displayTotals.paypalFee, 0);
-      expect(displayTotals.grandTotal, 100);
-    });
+        expect(displayTotals.shipping, 0);
+        expect(displayTotals.paypalFee, 0);
+        expect(displayTotals.grandTotal, 100);
+      },
+    );
 
     test('hides payment label when proforma invoice uses PayPal', () {
       final data = _documentData(
@@ -430,28 +465,71 @@ void main() {
 
       expect(service.debugShouldShowGermanSeparateVat(grossData), isFalse);
     });
+
+    test('hides German VAT hint when VAT is shown as separate totals row', () {
+      final data = _documentData(
+        kind: InvoiceDocumentKind.invoice,
+        language: 'DE',
+        totals: const InvoiceTotalsData(
+          itemsNet: 100,
+          vatRate: 19,
+          vatAmount: 19,
+          itemsGross: 119,
+          shipping: 0,
+          paypalFee: 0,
+          grandTotal: 119,
+          totalWeightInGram: 0,
+        ),
+      );
+
+      expect(service.debugShouldShowGermanSeparateVat(data), isTrue);
+      expect(service.debugShouldShowVatHint(data), isFalse);
+    });
+
+    test('keeps German VAT hint for gross invoices', () {
+      final data = _documentData(
+        kind: InvoiceDocumentKind.invoice,
+        language: 'DE',
+        totals: const InvoiceTotalsData(
+          itemsNet: 100,
+          vatRate: 19,
+          vatAmount: 19,
+          itemsGross: 119,
+          shipping: 0,
+          paypalFee: 0,
+          grandTotal: 119,
+          totalWeightInGram: 0,
+        ),
+      ).copyWithPriceBasis('gross');
+
+      expect(service.debugShouldShowGermanSeparateVat(data), isFalse);
+      expect(service.debugShouldShowVatHint(data), isTrue);
+    });
   });
 
   group('InvoicePdfService US address formatting for proforma', () {
     const service = InvoicePdfService();
 
-    test('reduces state token to abbreviation and avoids duplication in proforma', () {
-      const party = InvoicePartyData(
-        name: 'Recipient',
-        city: 'Ashley, IN',
-        state: 'IN-Indiana',
-        postalCode: '46705',
-        countryCode: 'US',
-      );
+    test(
+      'reduces state token to abbreviation and avoids duplication in proforma',
+      () {
+        const party = InvoicePartyData(
+          name: 'Recipient',
+          city: 'Ashley, IN',
+          state: 'IN-Indiana',
+          postalCode: '46705',
+          countryCode: 'US',
+        );
 
-      final line = service.debugPostalCityLine(
-        party,
-        useGerman: false,
-        isProforma: true,
-      );
+        final line = service.debugPostalCityLine(
+          party,
+          useGerman: false,
+          isProforma: true,
+        );
 
-      expect(line, equals('Ashley, IN 46705'));
-    });
+        expect(line, equals('Ashley, IN 46705'));
+      },
+    );
 
     test('applies state deduplication also when proforma is disabled', () {
       const party = InvoicePartyData(
@@ -471,37 +549,37 @@ void main() {
       expect(line, equals('Ashley, IN 46705'));
     });
 
-    test('places house number before street for US addresses in German layout', () {
-      const party = InvoicePartyData(
-        name: 'Recipient',
-        street: 'Main Street',
-        houseNumber: '42',
-        countryCode: 'US',
-      );
+    test(
+      'places house number before street for US addresses in German layout',
+      () {
+        const party = InvoicePartyData(
+          name: 'Recipient',
+          street: 'Main Street',
+          houseNumber: '42',
+          countryCode: 'US',
+        );
 
-      final line = service.debugStreetAddressLine(
-        party,
-        useGerman: true,
-      );
+        final line = service.debugStreetAddressLine(party, useGerman: true);
 
-      expect(line, equals('42 Main Street'));
-    });
+        expect(line, equals('42 Main Street'));
+      },
+    );
 
-    test('places house number before street for US addresses in English layout', () {
-      const party = InvoicePartyData(
-        name: 'Recipient',
-        street: 'Main Street',
-        houseNumber: '42',
-        countryCode: 'US',
-      );
+    test(
+      'places house number before street for US addresses in English layout',
+      () {
+        const party = InvoicePartyData(
+          name: 'Recipient',
+          street: 'Main Street',
+          houseNumber: '42',
+          countryCode: 'US',
+        );
 
-      final line = service.debugStreetAddressLine(
-        party,
-        useGerman: false,
-      );
+        final line = service.debugStreetAddressLine(party, useGerman: false);
 
-      expect(line, equals('42 Main Street'));
-    });
+        expect(line, equals('42 Main Street'));
+      },
+    );
 
     test('places house number before street for France in German layout', () {
       const party = InvoicePartyData(
@@ -511,10 +589,7 @@ void main() {
         countryCode: 'Frankreich',
       );
 
-      final line = service.debugStreetAddressLine(
-        party,
-        useGerman: true,
-      );
+      final line = service.debugStreetAddressLine(party, useGerman: true);
 
       expect(line, equals('10 Rue de Rivoli'));
     });
@@ -527,10 +602,7 @@ void main() {
         countryCode: 'France',
       );
 
-      final line = service.debugStreetAddressLine(
-        party,
-        useGerman: false,
-      );
+      final line = service.debugStreetAddressLine(party, useGerman: false);
 
       expect(line, equals('10 Rue de Rivoli'));
     });
@@ -548,30 +620,27 @@ void main() {
         countryCode: 'IT',
       );
 
-      final line = service.debugPostalCityLine(
-        party,
-        useGerman: true,
-      );
+      final line = service.debugPostalCityLine(party, useGerman: true);
 
       expect(line, equals('43121 Parma (PR)'));
     });
 
-    test('does not duplicate province when city already contains abbreviation', () {
-      const party = InvoicePartyData(
-        name: 'Recipient',
-        city: 'Parma (PR)',
-        state: 'PR-Parma',
-        postalCode: '43121',
-        countryCode: 'IT',
-      );
+    test(
+      'does not duplicate province when city already contains abbreviation',
+      () {
+        const party = InvoicePartyData(
+          name: 'Recipient',
+          city: 'Parma (PR)',
+          state: 'PR-Parma',
+          postalCode: '43121',
+          countryCode: 'IT',
+        );
 
-      final line = service.debugPostalCityLine(
-        party,
-        useGerman: true,
-      );
+        final line = service.debugPostalCityLine(party, useGerman: true);
 
-      expect(line, equals('43121 Parma (PR)'));
-    });
+        expect(line, equals('43121 Parma (PR)'));
+      },
+    );
 
     test('applies same formatting for packing list delivery recipient', () {
       final data = _documentData(
@@ -595,10 +664,7 @@ void main() {
         ),
       );
 
-      final line = service.debugPostalCityLine(
-        data.delivery,
-        useGerman: true,
-      );
+      final line = service.debugPostalCityLine(data.delivery, useGerman: true);
 
       expect(line, equals('43121 Parma (PR)'));
     });
@@ -758,7 +824,8 @@ void main() {
           countryCode: 'DE',
         ),
         delivery: const InvoicePartyData(
-          name: 'AReallyReallyReallyReallyReallyReallyReallyReallyReallyReallyLongDeliverySurnameTokenWithExtraWords',
+          name:
+              'AReallyReallyReallyReallyReallyReallyReallyReallyReallyReallyLongDeliverySurnameTokenWithExtraWords',
           street: 'Lieferweg',
           houseNumber: '7',
           postalCode: '12345',
@@ -844,37 +911,10 @@ void main() {
       expect(service.debugShouldShowDeliveryAddressRubric(data), isFalse);
     });
 
-    test('uses buyer address block for packing list when addresses are equal', () {
-      const buyer = InvoicePartyData(
-        name: 'Buyer Name',
-        company: 'Arrow GmbH',
-        street: 'Main Street',
-        houseNumber: '1',
-        postalCode: '11111',
-        city: 'Stuttgart',
-        countryCode: 'DE',
-      );
-      const delivery = InvoicePartyData(
-        name: 'Endkunde Name',
-        street: 'Main Street',
-        houseNumber: '1',
-        postalCode: '11111',
-        city: 'Stuttgart',
-        countryCode: 'DE',
-      );
-      final data = _documentData(
-        kind: InvoiceDocumentKind.packingList,
-        buyer: buyer,
-        delivery: delivery,
-      );
-
-      expect(service.debugUsesBuyerForShippingRubric(data), isTrue);
-    });
-
-    test('uses delivery address block for packing list when addresses differ', () {
-      final data = _documentData(
-        kind: InvoiceDocumentKind.packingList,
-        buyer: const InvoicePartyData(
+    test(
+      'uses buyer address block for packing list when addresses are equal',
+      () {
+        const buyer = InvoicePartyData(
           name: 'Buyer Name',
           company: 'Arrow GmbH',
           street: 'Main Street',
@@ -882,19 +922,52 @@ void main() {
           postalCode: '11111',
           city: 'Stuttgart',
           countryCode: 'DE',
-        ),
-        delivery: const InvoicePartyData(
+        );
+        const delivery = InvoicePartyData(
           name: 'Endkunde Name',
-          street: 'Lieferweg',
-          houseNumber: '7',
-          postalCode: '12345',
-          city: 'Berlin',
+          street: 'Main Street',
+          houseNumber: '1',
+          postalCode: '11111',
+          city: 'Stuttgart',
           countryCode: 'DE',
-        ),
-      );
+        );
+        final data = _documentData(
+          kind: InvoiceDocumentKind.packingList,
+          buyer: buyer,
+          delivery: delivery,
+        );
 
-      expect(service.debugUsesBuyerForShippingRubric(data), isFalse);
-    });
+        expect(service.debugUsesBuyerForShippingRubric(data), isTrue);
+      },
+    );
+
+    test(
+      'uses delivery address block for packing list when addresses differ',
+      () {
+        final data = _documentData(
+          kind: InvoiceDocumentKind.packingList,
+          buyer: const InvoicePartyData(
+            name: 'Buyer Name',
+            company: 'Arrow GmbH',
+            street: 'Main Street',
+            houseNumber: '1',
+            postalCode: '11111',
+            city: 'Stuttgart',
+            countryCode: 'DE',
+          ),
+          delivery: const InvoicePartyData(
+            name: 'Endkunde Name',
+            street: 'Lieferweg',
+            houseNumber: '7',
+            postalCode: '12345',
+            city: 'Berlin',
+            countryCode: 'DE',
+          ),
+        );
+
+        expect(service.debugUsesBuyerForShippingRubric(data), isFalse);
+      },
+    );
 
     test('uses buyer address block for invoice when addresses are equal', () {
       const buyer = InvoicePartyData(
@@ -1017,14 +1090,17 @@ void main() {
   group('InvoicePdfService.debugSanitizePdfText', () {
     const service = InvoicePdfService();
 
-    test('converts escaped newline sequences to real line breaks when enabled', () {
-      final text = service.debugSanitizePdfText(
-        'Zeile 1\\nZeile 2',
-        preserveLineBreaks: true,
-      );
+    test(
+      'converts escaped newline sequences to real line breaks when enabled',
+      () {
+        final text = service.debugSanitizePdfText(
+          'Zeile 1\\nZeile 2',
+          preserveLineBreaks: true,
+        );
 
-      expect(text, equals('Zeile 1\nZeile 2'));
-    });
+        expect(text, equals('Zeile 1\nZeile 2'));
+      },
+    );
 
     test('flattens line breaks to spaces in normal text mode', () {
       final text = service.debugSanitizePdfText('Zeile 1\\nZeile 2');
@@ -1066,11 +1142,7 @@ InvoiceDocumentData _documentData({
 }) {
   final effectiveBuyer =
       buyer ??
-      InvoicePartyData(
-        name: 'Buyer',
-        lastName: lastName,
-        vatId: buyerVatId,
-      );
+      InvoicePartyData(name: 'Buyer', lastName: lastName, vatId: buyerVatId);
 
   return InvoiceDocumentData(
     documentKind: kind,

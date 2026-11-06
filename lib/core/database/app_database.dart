@@ -11,7 +11,7 @@ class AppDatabase {
 
   static final AppDatabase instance = AppDatabase._();
 
-  static const int _currentVersion = 30;
+  static const int _currentVersion = 31;
 
   Database? _database;
   String? _activeDatabasePath;
@@ -49,6 +49,7 @@ class AppDatabase {
     DatabaseMigration(version: 28, run: _migrationV28),
     DatabaseMigration(version: 29, run: _migrationV29),
     DatabaseMigration(version: 30, run: _migrationV30),
+    DatabaseMigration(version: 31, run: _migrationV31),
   ];
 
   Future<Database> get database async {
@@ -74,7 +75,8 @@ class AppDatabase {
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         for (final migration in _migrations) {
-          if (migration.version > oldVersion && migration.version <= newVersion) {
+          if (migration.version > oldVersion &&
+              migration.version <= newVersion) {
             await migration.run(db);
           }
         }
@@ -265,10 +267,15 @@ class AppDatabase {
     final hasIbOrder = columns.any((column) => column['name'] == 'ib_order');
 
     if (!hasIbOrder) {
-      await db.execute('ALTER TABLE item_bom ADD COLUMN ib_order INTEGER DEFAULT 0 NOT NULL');
+      await db.execute(
+        'ALTER TABLE item_bom ADD COLUMN ib_order INTEGER DEFAULT 0 NOT NULL',
+      );
     }
 
-    final rows = await db.query('item_bom', orderBy: 'COALESCE(ib_parent_id, -1) ASC, ib_id ASC');
+    final rows = await db.query(
+      'item_bom',
+      orderBy: 'COALESCE(ib_parent_id, -1) ASC, ib_id ASC',
+    );
     final byParent = <int?, List<Map<String, Object?>>>{};
     for (final row in rows) {
       final parentId = row['ib_parent_id'] as int?;
@@ -294,7 +301,9 @@ class AppDatabase {
 
   static Future<void> _migrationV5(Database db) async {
     final columns = await db.rawQuery('PRAGMA table_info(item_catalogue)');
-    final hasColorColumn = columns.any((column) => column['name'] == 'ic_color_code');
+    final hasColorColumn = columns.any(
+      (column) => column['name'] == 'ic_color_code',
+    );
 
     if (!hasColorColumn) {
       return;
@@ -724,8 +733,10 @@ class AppDatabase {
       final tableInfo = await db.rawQuery(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='parts_procurement'",
       );
-      final tableSql = tableInfo.isNotEmpty ? tableInfo.first['sql']?.toString() ?? '' : '';
-      
+      final tableSql = tableInfo.isNotEmpty
+          ? tableInfo.first['sql']?.toString() ?? ''
+          : '';
+
       // If table still has FOREIGN KEY constraint, rebuild it without FK
       if (tableSql.contains('FOREIGN KEY')) {
         // Save existing data
@@ -932,7 +943,9 @@ class AppDatabase {
       )
     ''');
 
-    final itemCatalogueColumns = await db.rawQuery('PRAGMA table_info(item_catalogue)');
+    final itemCatalogueColumns = await db.rawQuery(
+      'PRAGMA table_info(item_catalogue)',
+    );
     final hasCategoryColumn = itemCatalogueColumns.any(
       (column) => column['name'] == 'category',
     );
@@ -958,7 +971,9 @@ class AppDatabase {
   }
 
   static Future<void> _migrationV19(Database db) async {
-    final itemCatalogueColumns = await db.rawQuery('PRAGMA table_info(item_catalogue)');
+    final itemCatalogueColumns = await db.rawQuery(
+      'PRAGMA table_info(item_catalogue)',
+    );
     final hasArchiveColumn = itemCatalogueColumns.any(
       (column) => column['name'] == 'ic_archive',
     );
@@ -970,7 +985,9 @@ class AppDatabase {
   }
 
   static Future<void> _migrationV20(Database db) async {
-    final itemCatalogueColumns = await db.rawQuery('PRAGMA table_info(item_catalogue)');
+    final itemCatalogueColumns = await db.rawQuery(
+      'PRAGMA table_info(item_catalogue)',
+    );
     final hasDrawingColumn = itemCatalogueColumns.any(
       (column) => column['name'] == 'ic_drawing',
     );
@@ -980,7 +997,9 @@ class AppDatabase {
       );
     }
 
-    final partsColumns = await db.rawQuery('PRAGMA table_info(parts_procurement)');
+    final partsColumns = await db.rawQuery(
+      'PRAGMA table_info(parts_procurement)',
+    );
     if (partsColumns.isEmpty) {
       return;
     }
@@ -1038,7 +1057,9 @@ class AppDatabase {
     ''');
 
     await db.execute('DROP TABLE parts_procurement');
-    await db.execute('ALTER TABLE parts_procurement_v20 RENAME TO parts_procurement');
+    await db.execute(
+      'ALTER TABLE parts_procurement_v20 RENAME TO parts_procurement',
+    );
   }
 
   static Future<void> _migrationV21(Database db) async {
@@ -1175,7 +1196,9 @@ class AppDatabase {
   }
 
   static Future<void> _migrationV26(Database db) async {
-    final partsColumns = await db.rawQuery('PRAGMA table_info(parts_procurement)');
+    final partsColumns = await db.rawQuery(
+      'PRAGMA table_info(parts_procurement)',
+    );
     if (partsColumns.isEmpty) {
       return;
     }
@@ -1292,6 +1315,13 @@ class AppDatabase {
         ri_net REAL NOT NULL DEFAULT 0,
         ri_vat REAL NOT NULL DEFAULT 0
       )
+    ''');
+  }
+
+  static Future<void> _migrationV31(Database db) async {
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_incoming_invoice_date_id
+      ON incoming_invoice (ri_date DESC, ri_id DESC)
     ''');
   }
 }

@@ -1012,6 +1012,11 @@ class InvoicePdfService {
       !isGrossBasis &&
       totals.vatRate > 0.0001 &&
       totals.vatAmount.abs() > 0.0001;
+    final showVatHint = _shouldShowVatHint(
+      useGerman: useGerman,
+      showGermanSeparateVat: showGermanSeparateVat,
+      vatRate: totals.vatRate,
+    );
     final hideVatAndGoodsGross = _isEnglishNetOutsideEu(data);
     final vatHint = useGerman
         ? '${totals.vatRate.toStringAsFixed(0)}% MwSt. im Warenwert enthalten'
@@ -1026,7 +1031,7 @@ class InvoicePdfService {
           children: [
             pw.Expanded(
               child: pw.Text(
-                totals.vatRate <= 0 ? '' : vatHint,
+                showVatHint ? vatHint : '',
                 style: const pw.TextStyle(
                   fontSize: 8.6,
                   color: PdfColors.grey700,
@@ -1497,6 +1502,31 @@ class InvoicePdfService {
         !isGrossBasis &&
         data.totals.vatRate > 0.0001 &&
         data.totals.vatAmount.abs() > 0.0001;
+  }
+
+  bool _shouldShowVatHint({
+    required bool useGerman,
+    required bool showGermanSeparateVat,
+    required double vatRate,
+  }) {
+    if (vatRate <= 0.0001) {
+      return false;
+    }
+    if (useGerman && showGermanSeparateVat) {
+      return false;
+    }
+    return true;
+  }
+
+  @visibleForTesting
+  bool debugShouldShowVatHint(InvoiceDocumentData data) {
+    final useGerman = data.language.trim().toUpperCase() == 'DE';
+    final showGermanSeparateVat = debugShouldShowGermanSeparateVat(data);
+    return _shouldShowVatHint(
+      useGerman: useGerman,
+      showGermanSeparateVat: showGermanSeparateVat,
+      vatRate: data.totals.vatRate,
+    );
   }
 
   bool _isEnglishNetOutsideEu(InvoiceDocumentData data) {

@@ -231,7 +231,7 @@ class InvoiceDocumentBuildService {
     return InvoicePartyData(
       name: deliveryName.isEmpty ? '-' : deliveryName,
       lastName: _normalizedOrFallback(customer.cLastName, '-'),
-      company: '-',
+      company: _normalizedOrFallback(customer.cCompany, '-'),
       street: _deliveryValue(
         orderValue: order.oDeliveryStreet,
         customerValue: customer.cStreetD,

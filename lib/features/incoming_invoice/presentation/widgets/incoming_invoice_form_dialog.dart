@@ -25,10 +25,12 @@ class IncomingInvoiceFormDialog extends StatefulWidget {
   final IncomingInvoiceRow? initialValue;
 
   @override
-  State<IncomingInvoiceFormDialog> createState() => _IncomingInvoiceFormDialogState();
+  State<IncomingInvoiceFormDialog> createState() =>
+      _IncomingInvoiceFormDialogState();
 }
 
 class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
+  static const int _dropdownOptionLimit = 200;
   final _formKey = GlobalKey<FormState>();
 
   late final TextEditingController _dateController;
@@ -72,8 +74,12 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
           ? initial!.riDate
           : _todayIsoDate(),
     );
-    _grossController = TextEditingController(text: _decimalText(initial?.riGross));
-    _vatRateController = TextEditingController(text: _decimalText(initial?.riVatRate));
+    _grossController = TextEditingController(
+      text: _decimalText(initial?.riGross),
+    );
+    _vatRateController = TextEditingController(
+      text: _decimalText(initial?.riVatRate),
+    );
     _netController = TextEditingController(text: _decimalText(initial?.riNet));
     _vatController = TextEditingController(text: _decimalText(initial?.riVat));
     if ((initial?.riNet ?? 0) != 0 && (initial?.riGross ?? 0) == 0) {
@@ -247,11 +253,15 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
     required String currentValue,
     required ValueChanged<String> onChanged,
   }) {
-    if (options.isEmpty) {
+    if (options.isEmpty || options.length > _dropdownOptionLimit) {
+      final helperText = options.length > _dropdownOptionLimit
+          ? 'Viele vorhandene Werte (${options.length}) – freie Eingabe aktiv'
+          : null;
       return TextFormField(
         initialValue: currentValue,
         decoration: InputDecoration(
           labelText: '$label (neu)',
+          helperText: helperText,
           border: const OutlineInputBorder(),
         ),
         onChanged: onChanged,
@@ -268,10 +278,8 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
       isExpanded: true,
       items: options
           .map(
-            (option) => DropdownMenuItem<String>(
-              value: option,
-              child: Text(option),
-            ),
+            (option) =>
+                DropdownMenuItem<String>(value: option, child: Text(option)),
           )
           .toList(growable: false),
       onChanged: (value) {
@@ -280,7 +288,7 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
         }
         onChanged(value);
       },
-      validator: (_) => _validateRequiredSelection(currentValue, label),
+      validator: (value) => _validateRequiredSelection(value ?? '', label),
     );
   }
 
@@ -341,35 +349,35 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
                   label: 'Name',
                   options: _nameOptions,
                   currentValue: _nameValue,
-                  onChanged: (value) => setState(() => _nameValue = value),
+                  onChanged: (value) => _nameValue = value,
                 ),
                 const SizedBox(height: 12),
                 _dropdownField(
                   label: 'Verwendung',
                   options: _usageOptions,
                   currentValue: _usageValue,
-                  onChanged: (value) => setState(() => _usageValue = value),
+                  onChanged: (value) => _usageValue = value,
                 ),
                 const SizedBox(height: 12),
                 _dropdownField(
                   label: 'Kat1',
                   options: _kat1Options,
                   currentValue: _kat1Value,
-                  onChanged: (value) => setState(() => _kat1Value = value),
+                  onChanged: (value) => _kat1Value = value,
                 ),
                 const SizedBox(height: 12),
                 _dropdownField(
                   label: 'Kat2',
                   options: _kat2Options,
                   currentValue: _kat2Value,
-                  onChanged: (value) => setState(() => _kat2Value = value),
+                  onChanged: (value) => _kat2Value = value,
                 ),
                 const SizedBox(height: 12),
                 _dropdownField(
                   label: 'Land',
                   options: _countryOptions,
                   currentValue: _countryValue,
-                  onChanged: (value) => setState(() => _countryValue = value),
+                  onChanged: (value) => _countryValue = value,
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -378,7 +386,9 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
                     labelText: _grossLabel,
                     border: OutlineInputBorder(),
                   ),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -387,14 +397,21 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
                     labelText: 'MwSt-Satz (%)',
                     border: OutlineInputBorder(),
                   ),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Row(
@@ -421,7 +438,9 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
                     labelText: _netLabel,
                     border: OutlineInputBorder(),
                   ),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -442,12 +461,8 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Abbrechen'),
         ),
-        FilledButton(
-          onPressed: _save,
-          child: const Text('Speichern'),
-        ),
+        FilledButton(onPressed: _save, child: const Text('Speichern')),
       ],
     );
   }
-
 }

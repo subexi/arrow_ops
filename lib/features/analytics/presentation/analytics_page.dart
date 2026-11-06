@@ -21,6 +21,10 @@ enum _AnalyticsSubPage { chartNetValueOverTime, wareinsatz, importExport }
 
 enum _PeriodGranularity { month, quarter, year, total }
 
+enum _NetValueReportScope { allArticles, arrowFix, bamboo }
+
+enum _ArrowFixSubdivision { pa1, pa2, pa3 }
+
 enum WareinsatzScope { all, bomOnly, withoutBom }
 
 enum _MarginDisplay { absolute, percent }
@@ -28,6 +32,20 @@ enum _MarginDisplay { absolute, percent }
 enum WareinsatzPuttFilter { all, onlyPutt, withoutPutt }
 
 enum _NetValueSeriesFilter { revenue, cogs, grossProfit }
+
+class _NetValueReportDefinition {
+  const _NetValueReportDefinition({
+    required this.scope,
+    required this.menuLabel,
+    required this.title,
+    required this.description,
+  });
+
+  final _NetValueReportScope scope;
+  final String menuLabel;
+  final String title;
+  final String description;
+}
 
 List<String> wareinsatzAvailableTradeShowOptions(List<OrderRow> orders) {
   final values = <String>{};
@@ -348,6 +366,32 @@ class AnalyticsPage extends StatefulWidget {
 }
 
 class _AnalyticsPageState extends State<AnalyticsPage> {
+  static const int _bambooOverallTopLimit = 10;
+  static const List<String> _arrowFixIdiPrefixes = ['PA1-', 'PA2-', 'PA3-'];
+  static const List<_NetValueReportDefinition> _netValueReportDefinitions = [
+    _NetValueReportDefinition(
+      scope: _NetValueReportScope.allArticles,
+      menuLabel: 'Rohertrag / Zeit',
+      title: 'Rohertrag / Zeit',
+      description:
+          'Vergleich je Zeitraum: Umsatz netto, EK-netto Wareneinsatz und Rohertrag (Umsatz netto - EK-netto).',
+    ),
+    _NetValueReportDefinition(
+      scope: _NetValueReportScope.arrowFix,
+      menuLabel: 'Arrow-Fix Verkaeufe',
+      title: 'Arrow-Fix Verkaeufe / Zeit',
+      description:
+          'Verkaeufe fuer Artikel mit Bezeichnung PA1-*, PA2-* und PA3-* (Umsatz netto, EK-netto und Rohertrag).',
+    ),
+    _NetValueReportDefinition(
+      scope: _NetValueReportScope.bamboo,
+      menuLabel: 'Bambus Verkaeufe',
+      title: 'Bambus Verkaeufe / Zeit',
+      description:
+          'Bambus-Verkaeufe nach Spinebereich (bs-???? und bs-????s). Positionen mit "s" werden als 6 Schaefte gewertet.',
+    ),
+  ];
+
   final OrderRepository _orderRepository = const OrderRepository();
   final CustomerRepository _customerRepository = const CustomerRepository();
   final ItemRepository _itemRepository = const ItemRepository();
@@ -366,6 +410,14 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
   ];
 
   _AnalyticsSubPage _selectedSubPage = _AnalyticsSubPage.chartNetValueOverTime;
+  _NetValueReportScope _selectedNetValueReportScope =
+      _NetValueReportScope.allArticles;
+  Set<_ArrowFixSubdivision> _selectedArrowFixSubdivisions = const {
+    _ArrowFixSubdivision.pa1,
+    _ArrowFixSubdivision.pa2,
+    _ArrowFixSubdivision.pa3,
+  };
+  Set<String> _selectedBambooSpineRanges = const <String>{};
   _PeriodGranularity _selectedChartGranularity = _PeriodGranularity.month;
   Set<String> _selectedChartQuarterKeys = const <String>{};
   Set<String> _selectedChartYearKeys = const <String>{};
@@ -572,23 +624,31 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
           ),
         ],
       ),
-      body: Row(
-        children: [
-          if (_isSideNavigationVisible) ...[
-            _buildSideNavigation(context),
-            const VerticalDivider(width: 1),
+      body: SafeArea(
+        top: false,
+        child: Row(
+          children: [
+            if (_isSideNavigationVisible) ...[
+              _buildSideNavigation(context),
+              const VerticalDivider(width: 1),
+            ],
+            Expanded(
+              child: switch (_selectedSubPage) {
+                _AnalyticsSubPage.chartNetValueOverTime =>
+                  _buildNetValueChartView(context),
+                _AnalyticsSubPage.wareinsatz => _buildWareneinsatzView(context),
+                _AnalyticsSubPage.importExport => const ImportExportPage(),
+              },
+            ),
           ],
-          Expanded(
-            child: switch (_selectedSubPage) {
-              _AnalyticsSubPage.chartNetValueOverTime =>
-                _buildNetValueChartView(context),
-              _AnalyticsSubPage.wareinsatz => _buildWareneinsatzView(context),
-              _AnalyticsSubPage.importExport => const ImportExportPage(),
-            },
-          ),
-        ],
+        ),
       ),
     );
+  }
+
+  EdgeInsets _analyticsContentPadding(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    return EdgeInsets.fromLTRB(16, 16, 16, 16 + bottomInset);
   }
 
   Widget _buildSideNavigation(BuildContext context) {
@@ -615,13 +675,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
               leading: const Icon(Icons.bar_chart_outlined),
               title: const Text('Grafik'),
               childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-              children: [
-                _buildNavigationEntry(
-                  icon: Icons.bar_chart,
-                  label: 'Rohertrag / Zeit',
-                  subPage: _AnalyticsSubPage.chartNetValueOverTime,
-                ),
-              ],
+              children: _netValueReportDefinitions
+                  .map((report) => _buildNetValueReportNavigationEntry(report))
+                  .toList(growable: false),
             ),
           ),
           const SizedBox(height: 8),
@@ -663,6 +719,34 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     );
   }
 
+  Widget _buildNetValueReportNavigationEntry(_NetValueReportDefinition report) {
+    final selected =
+        _selectedSubPage == _AnalyticsSubPage.chartNetValueOverTime &&
+        _selectedNetValueReportScope == report.scope;
+    return ListTile(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      leading: const Icon(Icons.bar_chart),
+      title: Text(report.menuLabel),
+      selected: selected,
+      onTap: () {
+        if (selected) {
+          return;
+        }
+        setState(() {
+          _selectedSubPage = _AnalyticsSubPage.chartNetValueOverTime;
+          _selectedNetValueReportScope = report.scope;
+        });
+      },
+    );
+  }
+
+  _NetValueReportDefinition _selectedNetValueReportDefinition() {
+    return _netValueReportDefinitions.firstWhere(
+      (report) => report.scope == _selectedNetValueReportScope,
+      orElse: () => _netValueReportDefinitions.first,
+    );
+  }
+
   Widget _buildNetValueSplitter({
     required bool isDragging,
     required VoidCallback onDragStart,
@@ -696,6 +780,15 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       return Center(child: Text(_error!));
     }
 
+    final selectedReport = _selectedNetValueReportDefinition();
+    final bambooSpineRanges = _availableBambooSpineRanges(
+      orderedItems: _orderedItems,
+      catalogueItems: _catalogueItems,
+    );
+    final selectedBambooSpineRanges = _normalizeBambooSpineSelection(
+      allValues: bambooSpineRanges,
+      selectedValues: _selectedBambooSpineRanges,
+    );
     final chartFilterContext = _buildChartFilterContext(
       orders: _orders,
       orderedItems: _orderedItems,
@@ -704,6 +797,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       granularity: _selectedChartGranularity,
       selectedQuarterKeys: _selectedChartQuarterKeys,
       selectedYearKeys: _selectedChartYearKeys,
+      reportScope: selectedReport.scope,
+      arrowFixSubdivisions: _selectedArrowFixSubdivisions,
+      bambooSpineRanges: selectedBambooSpineRanges,
     );
 
     final buckets = _buildNetValueBuckets(
@@ -714,7 +810,25 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       context: chartFilterContext,
       granularity: _selectedChartGranularity,
       seriesFilter: _selectedNetValueSeriesFilter,
+      reportScope: selectedReport.scope,
     );
+    final bambooTopDemandRows =
+        selectedReport.scope == _NetValueReportScope.bamboo
+        ? _buildBambooTopDemandByPeriod(
+            context: chartFilterContext,
+            granularity: _selectedChartGranularity,
+          )
+        : const <_BambooTopDemandRow>[];
+    final bambooOverallTopRows =
+        selectedReport.scope == _NetValueReportScope.bamboo
+        ? _buildBambooTopDemandOverall(
+            context: chartFilterContext,
+            topLimit: _bambooOverallTopLimit,
+          )
+        : const <_BambooOverallTopRow>[];
+    final showSoldQuantityInTable =
+        selectedReport.scope == _NetValueReportScope.arrowFix ||
+        selectedReport.scope == _NetValueReportScope.bamboo;
     final countryShareBuckets = _buildCountryShareBuckets(
       context: chartFilterContext,
     );
@@ -730,6 +844,28 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       0,
       (sum, bucket) => sum + bucket.grossProfitEur,
     );
+    final soldQuantity = chartFilterContext.filteredItems.fold<double>(
+      0,
+      (sum, item) =>
+          sum +
+          _reportSoldUnitQuantity(
+            item: item,
+            catalogueById: chartFilterContext.catalogueById,
+            reportScope: selectedReport.scope,
+          ),
+    );
+    final soldQuantityLabel =
+        selectedReport.scope == _NetValueReportScope.arrowFix
+        ? 'Verkaufte Arrow-Fix (Stk)'
+        : selectedReport.scope == _NetValueReportScope.bamboo
+        ? 'Verkaufte Bambus-Schaefte (Stk)'
+        : 'Verkaufte Menge (Stk)';
+    final quantityColumnLabel =
+        selectedReport.scope == _NetValueReportScope.arrowFix
+        ? 'Arrow-Fix Stk'
+        : selectedReport.scope == _NetValueReportScope.bamboo
+        ? 'Bambus Stk'
+        : 'Stk';
     final netValueFxHint = _buildNetValueFxHint(context: chartFilterContext);
 
     return LayoutBuilder(
@@ -746,17 +882,17 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
 
         return SingleChildScrollView(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: _analyticsContentPadding(context),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Rohertrag / Zeit',
+                  selectedReport.title,
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Vergleich je Zeitraum: Umsatz netto, EK-netto Wareneinsatz und Rohertrag (Umsatz netto - EK-netto).',
+                  selectedReport.description,
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 4),
@@ -834,6 +970,38 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                           ),
                         ),
                       ],
+                      if (selectedReport.scope ==
+                          _NetValueReportScope.arrowFix) ...[
+                        const SizedBox(width: 12),
+                        SegmentedButton<_ArrowFixSubdivision>(
+                          segments: const [
+                            ButtonSegment(
+                              value: _ArrowFixSubdivision.pa1,
+                              label: Text('PA1'),
+                            ),
+                            ButtonSegment(
+                              value: _ArrowFixSubdivision.pa2,
+                              label: Text('PA2'),
+                            ),
+                            ButtonSegment(
+                              value: _ArrowFixSubdivision.pa3,
+                              label: Text('PA3'),
+                            ),
+                          ],
+                          selected: _selectedArrowFixSubdivisions,
+                          multiSelectionEnabled: true,
+                          onSelectionChanged: (selection) {
+                            setState(() {
+                              _selectedArrowFixSubdivisions = selection;
+                            });
+                          },
+                        ),
+                      ],
+                      if (selectedReport.scope ==
+                          _NetValueReportScope.bamboo) ...[
+                        const SizedBox(width: 12),
+                        _bambooSpineFilterButton(bambooSpineRanges),
+                      ],
                     ],
                   ),
                 ),
@@ -843,13 +1011,32 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                   runSpacing: 8,
                   children: [
                     _summaryChip(
-                      'Gefilterte Auftraege',
+                      'Anzahl Verkaeufe',
                       '${chartFilterContext.orderById.length}',
                     ),
                     _summaryChip(
                       'Gefilterte Positionen',
                       '${chartFilterContext.filteredItems.length}',
                     ),
+                    _summaryChip(
+                      soldQuantityLabel,
+                      _formatQuantity(soldQuantity),
+                    ),
+                    if (selectedReport.scope == _NetValueReportScope.arrowFix)
+                      _summaryChip(
+                        'Arrow-Fix Gruppe',
+                        _arrowFixSubdivisionLabel(
+                          _selectedArrowFixSubdivisions,
+                        ),
+                      ),
+                    if (selectedReport.scope == _NetValueReportScope.bamboo)
+                      _summaryChip(
+                        'Bambus Spine',
+                        _bambooSpineSelectionLabel(
+                          allValues: bambooSpineRanges,
+                          selectedValues: selectedBambooSpineRanges,
+                        ),
+                      ),
                     _summaryChip('Zeitraeume', '${buckets.length}'),
                     if (_selectedNetValueSeriesFilter == null ||
                         _selectedNetValueSeriesFilter ==
@@ -861,10 +1048,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                     if (_selectedNetValueSeriesFilter == null ||
                         _selectedNetValueSeriesFilter ==
                             _NetValueSeriesFilter.cogs)
-                      _summaryChip(
-                        'Σ EK-netto',
-                        _formatMoneyEur(totalNetCogs),
-                      ),
+                      _summaryChip('Σ EK-netto', _formatMoneyEur(totalNetCogs)),
                     if (_selectedNetValueSeriesFilter == null ||
                         _selectedNetValueSeriesFilter ==
                             _NetValueSeriesFilter.grossProfit)
@@ -874,17 +1058,31 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                       ),
                   ],
                 ),
+                if (selectedReport.scope == _NetValueReportScope.bamboo) ...[
+                  const SizedBox(height: 12),
+                  _buildBambooTopDemandCard(
+                    rows: bambooTopDemandRows,
+                    granularity: _selectedChartGranularity,
+                    overallRows: bambooOverallTopRows,
+                    overallTopLimit: _bambooOverallTopLimit,
+                  ),
+                ],
                 const SizedBox(height: 16),
                 SizedBox(
                   height: chartSectionHeight,
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final splitterTotal = _netValueSplitterHeight * 2;
-                      final availableHeight = (constraints.maxHeight - splitterTotal)
-                          .clamp(0.0, double.infinity);
+                      final availableHeight =
+                          (constraints.maxHeight - splitterTotal).clamp(
+                            0.0,
+                            double.infinity,
+                          );
 
                       final topAndLowerMin =
-                          _netValueTopMinHeight + _netValueMiddleMinHeight + _netValueBottomMinHeight;
+                          _netValueTopMinHeight +
+                          _netValueMiddleMinHeight +
+                          _netValueBottomMinHeight;
 
                       late final double topHeight;
                       if (availableHeight <= topAndLowerMin) {
@@ -892,7 +1090,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                       } else {
                         topHeight = (availableHeight * _netValueTopRatio).clamp(
                           _netValueTopMinHeight,
-                          availableHeight - (_netValueMiddleMinHeight + _netValueBottomMinHeight),
+                          availableHeight -
+                              (_netValueMiddleMinHeight +
+                                  _netValueBottomMinHeight),
                         );
                       }
 
@@ -905,14 +1105,15 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                       if (lowerAvailable <= lowerMinCombined) {
                         middleHeight = lowerAvailable * _netValueMiddleRatio;
                       } else {
-                        middleHeight = (lowerAvailable * _netValueMiddleRatio).clamp(
-                          _netValueMiddleMinHeight,
-                          lowerAvailable - _netValueBottomMinHeight,
-                        );
+                        middleHeight = (lowerAvailable * _netValueMiddleRatio)
+                            .clamp(
+                              _netValueMiddleMinHeight,
+                              lowerAvailable - _netValueBottomMinHeight,
+                            );
                       }
 
-                      final bottomHeight =
-                          (lowerAvailable - middleHeight).clamp(0.0, double.infinity);
+                      final bottomHeight = (lowerAvailable - middleHeight)
+                          .clamp(0.0, double.infinity);
 
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -927,34 +1128,49 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                           _buildNetValueSplitter(
                             isDragging: _isNetValueTopSplitterDragging,
                             onDragStart: () {
-                              setState(() => _isNetValueTopSplitterDragging = true);
+                              setState(
+                                () => _isNetValueTopSplitterDragging = true,
+                              );
                             },
                             onDragEnd: () {
-                              setState(() => _isNetValueTopSplitterDragging = false);
+                              setState(
+                                () => _isNetValueTopSplitterDragging = false,
+                              );
                             },
                             onDragUpdate: (details) {
                               if (availableHeight <= 0) {
                                 return;
                               }
-                              final baseTop = _netValueTopRatio * availableHeight;
+                              final baseTop =
+                                  _netValueTopRatio * availableHeight;
                               final targetTop = baseTop + details.delta.dy;
                               final minCombined =
-                                  _netValueTopMinHeight + _netValueMiddleMinHeight + _netValueBottomMinHeight;
+                                  _netValueTopMinHeight +
+                                  _netValueMiddleMinHeight +
+                                  _netValueBottomMinHeight;
 
                               late final double newTopHeight;
                               if (availableHeight <= minCombined) {
-                                newTopHeight = targetTop.clamp(0.0, availableHeight);
+                                newTopHeight = targetTop.clamp(
+                                  0.0,
+                                  availableHeight,
+                                );
                               } else {
                                 newTopHeight = targetTop.clamp(
                                   _netValueTopMinHeight,
-                                  availableHeight - (_netValueMiddleMinHeight + _netValueBottomMinHeight),
+                                  availableHeight -
+                                      (_netValueMiddleMinHeight +
+                                          _netValueBottomMinHeight),
                                 );
                               }
 
                               setState(() {
                                 _netValueTopRatio = availableHeight <= 0
                                     ? _netValueTopRatio
-                                    : (newTopHeight / availableHeight).clamp(0.05, 0.9);
+                                    : (newTopHeight / availableHeight).clamp(
+                                        0.05,
+                                        0.9,
+                                      );
                               });
                             },
                           ),
@@ -964,28 +1180,40 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                               yearMonthTableData,
                               granularity: _selectedChartGranularity,
                               seriesFilter: _selectedNetValueSeriesFilter,
+                              showSoldQuantityColumn: showSoldQuantityInTable,
+                              quantityColumnLabel: quantityColumnLabel,
                             ),
                           ),
                           _buildNetValueSplitter(
                             isDragging: _isNetValueMiddleSplitterDragging,
                             onDragStart: () {
-                              setState(() => _isNetValueMiddleSplitterDragging = true);
+                              setState(
+                                () => _isNetValueMiddleSplitterDragging = true,
+                              );
                             },
                             onDragEnd: () {
-                              setState(() => _isNetValueMiddleSplitterDragging = false);
+                              setState(
+                                () => _isNetValueMiddleSplitterDragging = false,
+                              );
                             },
                             onDragUpdate: (details) {
                               if (lowerAvailable <= 0) {
                                 return;
                               }
-                              final baseMiddle = _netValueMiddleRatio * lowerAvailable;
-                              final targetMiddle = baseMiddle + details.delta.dy;
+                              final baseMiddle =
+                                  _netValueMiddleRatio * lowerAvailable;
+                              final targetMiddle =
+                                  baseMiddle + details.delta.dy;
                               final minCombined =
-                                  _netValueMiddleMinHeight + _netValueBottomMinHeight;
+                                  _netValueMiddleMinHeight +
+                                  _netValueBottomMinHeight;
 
                               late final double newMiddleHeight;
                               if (lowerAvailable <= minCombined) {
-                                newMiddleHeight = targetMiddle.clamp(0.0, lowerAvailable);
+                                newMiddleHeight = targetMiddle.clamp(
+                                  0.0,
+                                  lowerAvailable,
+                                );
                               } else {
                                 newMiddleHeight = targetMiddle.clamp(
                                   _netValueMiddleMinHeight,
@@ -996,7 +1224,10 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                               setState(() {
                                 _netValueMiddleRatio = lowerAvailable <= 0
                                     ? _netValueMiddleRatio
-                                    : (newMiddleHeight / lowerAvailable).clamp(0.05, 0.95);
+                                    : (newMiddleHeight / lowerAvailable).clamp(
+                                        0.05,
+                                        0.95,
+                                      );
                               });
                             },
                           ),
@@ -1167,7 +1398,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       (currentMin, value) => math.min(currentMin, value),
     );
     final safePositiveMax = maxPositiveValue <= 0 ? 1.0 : maxPositiveValue;
-    final safeNegativeAbs = minNegativeValue >= 0 ? 0.0 : minNegativeValue.abs();
+    final safeNegativeAbs = minNegativeValue >= 0
+        ? 0.0
+        : minNegativeValue.abs();
     final hasNegativeValues = safeNegativeAbs > 0;
     final totalRange = safePositiveMax + safeNegativeAbs;
     final positiveAreaFactor = hasNegativeValues
@@ -1203,7 +1436,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                   final barWidth = isCompactViewport ? 30.0 : 34.0;
                   final innerBarSpacing = isCompactViewport ? 6.0 : 8.0;
                   final monthSeparatorColor = Color.alphaBlend(
-                    Theme.of(context).colorScheme.primary.withValues(alpha: 0.18),
+                    Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: 0.18),
                     Theme.of(context).dividerColor,
                   );
                   final showMonthSeparators =
@@ -1217,10 +1452,12 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                   final chartWidth = isSingleSeriesView
                       ? contentWidth
                       : math.max(constraints.maxWidth, contentWidth);
-                    final reservedChromeHeight = isCompactHeight ? 12.0 : 56.0;
+                  final reservedChromeHeight = isCompactHeight ? 12.0 : 56.0;
                   final sharedMaxBarHeight =
-                      (availableChartHeight - reservedChromeHeight)
-                          .clamp(0.0, 220.0);
+                      (availableChartHeight - reservedChromeHeight).clamp(
+                        0.0,
+                        220.0,
+                      );
                   const valueLabelHeight = 16.0;
                   const valueLabelSpacing = 4.0;
 
@@ -1230,14 +1467,14 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                     required double maxHeight,
                   }) {
                     final drawableHeight = math.max(0.0, maxHeight);
-                    final positiveAreaHeight = drawableHeight * positiveAreaFactor;
-                    final negativeAreaHeight = drawableHeight - positiveAreaHeight;
+                    final positiveAreaHeight =
+                        drawableHeight * positiveAreaFactor;
+                    final negativeAreaHeight =
+                        drawableHeight - positiveAreaHeight;
                     final positiveBarHeight = value <= 0
                         ? 0.0
-                        : ((value / safePositiveMax) * positiveAreaHeight).clamp(
-                            0.0,
-                            positiveAreaHeight,
-                          );
+                        : ((value / safePositiveMax) * positiveAreaHeight)
+                              .clamp(0.0, positiveAreaHeight);
                     final negativeBarHeight = value >= 0 || !hasNegativeValues
                         ? 0.0
                         : ((value.abs() / safeNegativeAbs) * negativeAreaHeight)
@@ -1245,7 +1482,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
 
                     final barRadius = value >= 0
                         ? const BorderRadius.vertical(top: Radius.circular(6))
-                        : const BorderRadius.vertical(bottom: Radius.circular(6));
+                        : const BorderRadius.vertical(
+                            bottom: Radius.circular(6),
+                          );
 
                     return Column(
                       mainAxisAlignment: MainAxisAlignment.end,
@@ -1305,75 +1544,75 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (showLegend) ...[
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            _ChartLegendChip(
-                              label: 'Alle',
-                              color: allSeriesColor,
-                              selected: _selectedNetValueSeriesFilter == null,
-                              onTap: () {
-                                setState(() {
-                                  _selectedNetValueSeriesFilter = null;
-                                });
-                              },
-                            ),
-                            const SizedBox(width: 12),
-                            _ChartLegendChip(
-                              label: 'Umsatz netto',
-                              color: revenueColor,
-                              selected:
-                                  _selectedNetValueSeriesFilter ==
-                                  _NetValueSeriesFilter.revenue,
-                              onTap: () {
-                                setState(() {
-                                  _selectedNetValueSeriesFilter =
-                                      _selectedNetValueSeriesFilter ==
-                                          _NetValueSeriesFilter.revenue
-                                      ? null
-                                      : _NetValueSeriesFilter.revenue;
-                                });
-                              },
-                            ),
-                            const SizedBox(width: 12),
-                            _ChartLegendChip(
-                              label: 'EK-netto',
-                              color: cogsColor,
-                              selected:
-                                  _selectedNetValueSeriesFilter ==
-                                  _NetValueSeriesFilter.cogs,
-                              onTap: () {
-                                setState(() {
-                                  _selectedNetValueSeriesFilter =
-                                      _selectedNetValueSeriesFilter ==
-                                          _NetValueSeriesFilter.cogs
-                                      ? null
-                                      : _NetValueSeriesFilter.cogs;
-                                });
-                              },
-                            ),
-                            const SizedBox(width: 12),
-                            _ChartLegendChip(
-                              label: 'Rohertrag',
-                              color: grossProfitPositiveColor,
-                              selected:
-                                  _selectedNetValueSeriesFilter ==
-                                  _NetValueSeriesFilter.grossProfit,
-                              onTap: () {
-                                setState(() {
-                                  _selectedNetValueSeriesFilter =
-                                      _selectedNetValueSeriesFilter ==
-                                          _NetValueSeriesFilter.grossProfit
-                                      ? null
-                                      : _NetValueSeriesFilter.grossProfit;
-                                });
-                              },
-                            ),
-                          ],
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              _ChartLegendChip(
+                                label: 'Alle',
+                                color: allSeriesColor,
+                                selected: _selectedNetValueSeriesFilter == null,
+                                onTap: () {
+                                  setState(() {
+                                    _selectedNetValueSeriesFilter = null;
+                                  });
+                                },
+                              ),
+                              const SizedBox(width: 12),
+                              _ChartLegendChip(
+                                label: 'Umsatz netto',
+                                color: revenueColor,
+                                selected:
+                                    _selectedNetValueSeriesFilter ==
+                                    _NetValueSeriesFilter.revenue,
+                                onTap: () {
+                                  setState(() {
+                                    _selectedNetValueSeriesFilter =
+                                        _selectedNetValueSeriesFilter ==
+                                            _NetValueSeriesFilter.revenue
+                                        ? null
+                                        : _NetValueSeriesFilter.revenue;
+                                  });
+                                },
+                              ),
+                              const SizedBox(width: 12),
+                              _ChartLegendChip(
+                                label: 'EK-netto',
+                                color: cogsColor,
+                                selected:
+                                    _selectedNetValueSeriesFilter ==
+                                    _NetValueSeriesFilter.cogs,
+                                onTap: () {
+                                  setState(() {
+                                    _selectedNetValueSeriesFilter =
+                                        _selectedNetValueSeriesFilter ==
+                                            _NetValueSeriesFilter.cogs
+                                        ? null
+                                        : _NetValueSeriesFilter.cogs;
+                                  });
+                                },
+                              ),
+                              const SizedBox(width: 12),
+                              _ChartLegendChip(
+                                label: 'Rohertrag',
+                                color: grossProfitPositiveColor,
+                                selected:
+                                    _selectedNetValueSeriesFilter ==
+                                    _NetValueSeriesFilter.grossProfit,
+                                onTap: () {
+                                  setState(() {
+                                    _selectedNetValueSeriesFilter =
+                                        _selectedNetValueSeriesFilter ==
+                                            _NetValueSeriesFilter.grossProfit
+                                        ? null
+                                        : _NetValueSeriesFilter.grossProfit;
+                                  });
+                                },
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 10),
+                        const SizedBox(height: 10),
                       ],
                       Expanded(
                         child: SingleChildScrollView(
@@ -1383,7 +1622,11 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                for (var index = 0; index < buckets.length; index++) ...[
+                                for (
+                                  var index = 0;
+                                  index < buckets.length;
+                                  index++
+                                ) ...[
                                   SizedBox(
                                     width: minColumnWidth,
                                     child: Padding(
@@ -1408,7 +1651,8 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                                                       value: buckets[index]
                                                           .netRevenueEur,
                                                       color: revenueColor,
-                                                      maxHeight: sharedMaxBarHeight,
+                                                      maxHeight:
+                                                          sharedMaxBarHeight,
                                                     ),
                                                   if (showRevenue &&
                                                       (showCogs ||
@@ -1421,9 +1665,11 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                                                       value: buckets[index]
                                                           .netCogsEur,
                                                       color: cogsColor,
-                                                      maxHeight: sharedMaxBarHeight,
+                                                      maxHeight:
+                                                          sharedMaxBarHeight,
                                                     ),
-                                                  if (showCogs && showGrossProfit)
+                                                  if (showCogs &&
+                                                      showGrossProfit)
                                                     SizedBox(
                                                       width: innerBarSpacing,
                                                     ),
@@ -1431,12 +1677,14 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                                                     bar(
                                                       value: buckets[index]
                                                           .grossProfitEur,
-                                                      color: buckets[index]
+                                                      color:
+                                                          buckets[index]
                                                                   .grossProfitEur >=
                                                               0
                                                           ? grossProfitPositiveColor
                                                           : grossProfitNegativeColor,
-                                                      maxHeight: sharedMaxBarHeight,
+                                                      maxHeight:
+                                                          sharedMaxBarHeight,
                                                     ),
                                                 ],
                                               ),
@@ -1447,9 +1695,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                                             Text(
                                               buckets[index].periodLabel,
                                               textAlign: TextAlign.center,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .labelMedium,
+                                              style: Theme.of(
+                                                context,
+                                              ).textTheme.labelMedium,
                                             ),
                                           ],
                                         ],
@@ -1501,8 +1749,8 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         continue;
       }
 
-        final countryRaw = order.oDeliveryCountryId.trim().toUpperCase();
-        final countryKey = _normalizeCountryBucketKey(countryRaw);
+      final countryRaw = order.oDeliveryCountryId.trim().toUpperCase();
+      final countryKey = _normalizeCountryBucketKey(countryRaw);
       final valueEur = wareinsatzOrderedItemNetSalesForOrder(
         item: item,
         order: order,
@@ -1558,7 +1806,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       return 'UNBEKANNT - Unbekannt';
     }
 
-    if (normalized == 'FL' || normalized == 'LI' || normalized == 'LIECHTENSTEIN') {
+    if (normalized == 'FL' ||
+        normalized == 'LI' ||
+        normalized == 'LIECHTENSTEIN') {
       final displayCode = normalized == 'LIECHTENSTEIN' ? 'LI' : normalized;
       return '$displayCode - Liechtenstein';
     }
@@ -1586,8 +1836,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       name = 'Liechtenstein';
     }
 
-    final resolvedName =
-        (name == null || name.trim().isEmpty) ? normalized : name.trim();
+    final resolvedName = (name == null || name.trim().isEmpty)
+        ? normalized
+        : name.trim();
     return '$normalized - $resolvedName';
   }
 
@@ -1613,105 +1864,120 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         padding: const EdgeInsets.all(12),
         child: LayoutBuilder(
           builder: (context, constraints) {
-                  final isNarrow = constraints.maxWidth < 1000;
-                  final pieWidget = Align(
-                    alignment: Alignment.centerLeft,
-                    child: SizedBox(
-                      width: 220,
-                      height: 220,
-                      child: CustomPaint(
-                        painter: _CountrySharePiePainter(
-                          buckets: buckets,
-                          colors: _countryPiePalette,
-                        ),
-                      ),
-                    ),
-                  );
+            final isNarrow = constraints.maxWidth < 1000;
+            final maxPieHeight = isNarrow
+                ? constraints.maxHeight * 0.42
+                : constraints.maxHeight - 24;
+            final maxPieWidth = isNarrow
+                ? constraints.maxWidth - 24
+                : constraints.maxWidth * 0.28;
+            final pieSize = math
+                .min(maxPieHeight, maxPieWidth)
+                .clamp(48.0, 220.0)
+                .toDouble();
+            final pieWidget = Align(
+              alignment: Alignment.centerLeft,
+              child: SizedBox(
+                width: pieSize,
+                height: pieSize,
+                child: CustomPaint(
+                  painter: _CountrySharePiePainter(
+                    buckets: buckets,
+                    colors: _countryPiePalette,
+                  ),
+                ),
+              ),
+            );
 
-                  final legendWidget = Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Verteilung Netto-Umsatz nach Land (${_chartGranularityLabel(granularity)})',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Σ ${_formatMoneyEur(totalValue)}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 8),
-                      Expanded(
-                        child: ListView.builder(
-                          itemCount: buckets.length,
-                          itemBuilder: (context, index) {
-                            final bucket = buckets[index];
-                            final color = _countryPiePalette[index % _countryPiePalette.length];
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 3),
-                              child: Row(
+            final legendWidget = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Verteilung Netto-Umsatz nach Land (${_chartGranularityLabel(granularity)})',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Σ ${_formatMoneyEur(totalValue)}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: buckets.length,
+                    itemBuilder: (context, index) {
+                      final bucket = buckets[index];
+                      final color =
+                          _countryPiePalette[index % _countryPiePalette.length];
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 12,
+                              height: 12,
+                              decoration: BoxDecoration(
+                                color: color,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Container(
-                                    width: 12,
-                                    height: 12,
-                                    decoration: BoxDecoration(
-                                      color: color,
-                                      borderRadius: BorderRadius.circular(2),
-                                    ),
+                                  Text(
+                                    _countryLegendLabel(bucket.countryLabel),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
                                   ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          _countryLegendLabel(bucket.countryLabel),
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: Theme.of(context).textTheme.bodySmall,
-                                        ),
-                                        Text(
-                                          '${_formatMoneyEur(bucket.valueEur)} (${_formatPercent(bucket.share * 100)})',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: Theme.of(context).textTheme.bodySmall,
-                                        ),
-                                      ],
-                                    ),
+                                  Text(
+                                    '${_formatMoneyEur(bucket.valueEur)} (${_formatPercent(bucket.share * 100)})',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
                                   ),
                                 ],
                               ),
-                            );
-                          },
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
-                  );
+                      );
+                    },
+                  ),
+                ),
+              ],
+            );
 
-                  if (isNarrow) {
-                    return Column(
-                      children: [
-                        pieWidget,
-                        const SizedBox(height: 10),
-                        Expanded(child: legendWidget),
-                      ],
-                    );
-                  }
+            if (isNarrow) {
+              return Column(
+                children: [
+                  pieWidget,
+                  const SizedBox(height: 10),
+                  Expanded(child: legendWidget),
+                ],
+              );
+            }
 
-                  return Row(
-                    children: [
-                      SizedBox(
-                        width: 260,
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: pieWidget,
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(child: legendWidget),
-                    ],
-                  );
+            return Row(
+              children: [
+                SizedBox(
+                  width: math.max(180.0, pieSize + 40),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: pieWidget,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(child: legendWidget),
+              ],
+            );
           },
         ),
       ),
@@ -1722,6 +1988,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     required _ChartFilterContext context,
     required _PeriodGranularity granularity,
     required _NetValueSeriesFilter? seriesFilter,
+    required _NetValueReportScope reportScope,
   }) {
     final totalColumnLabel = switch (seriesFilter) {
       _NetValueSeriesFilter.revenue => 'Umsatz netto',
@@ -1751,6 +2018,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       _PeriodGranularity.total => <String>[totalColumnLabel],
     };
     final valuesByRow = <String, List<double>>{};
+    final quantityValuesByRow = <String, List<double>>{};
 
     for (final item in context.filteredItems) {
       final order = orderById[item.ioOrderId];
@@ -1762,7 +2030,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         continue;
       }
 
-        final rowLabel = delivery.year.toString();
+      final rowLabel = delivery.year.toString();
       final columnIndex = switch (granularity) {
         _PeriodGranularity.month => delivery.month - 1,
         _PeriodGranularity.quarter => ((delivery.month - 1) ~/ 3),
@@ -1771,6 +2039,10 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       };
 
       final rowValues = valuesByRow.putIfAbsent(
+        rowLabel,
+        () => List<double>.filled(columnLabels.length, 0),
+      );
+      final rowQuantityValues = quantityValuesByRow.putIfAbsent(
         rowLabel,
         () => List<double>.filled(columnLabels.length, 0),
       );
@@ -1791,6 +2063,11 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         null => netRevenueEur,
       };
       rowValues[columnIndex] += valueForTable;
+      rowQuantityValues[columnIndex] += _reportSoldUnitQuantity(
+        item: item,
+        catalogueById: context.catalogueById,
+        reportScope: reportScope,
+      );
     }
 
     final rowLabels = valuesByRow.keys.toList(growable: false)
@@ -1804,10 +2081,14 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       });
 
     final columnTotals = List<double>.filled(columnLabels.length, 0);
+    final quantityColumnTotals = List<double>.filled(columnLabels.length, 0);
     var grandTotal = 0.0;
+    var quantityGrandTotal = 0.0;
 
     for (final rowLabel in rowLabels) {
       final rowValues = valuesByRow[rowLabel] ?? const <double>[];
+      final rowQuantityValues =
+          quantityValuesByRow[rowLabel] ?? const <double>[];
       for (
         var columnIndex = 0;
         columnIndex < columnLabels.length;
@@ -1816,6 +2097,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         final value = rowValues[columnIndex];
         columnTotals[columnIndex] += value;
         grandTotal += value;
+        final quantity = rowQuantityValues[columnIndex];
+        quantityColumnTotals[columnIndex] += quantity;
+        quantityGrandTotal += quantity;
       }
     }
 
@@ -1824,6 +2108,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       rowLabels: rowLabels,
       columnLabels: columnLabels,
       valuesByRow: valuesByRow,
+      quantityValuesByRow: quantityValuesByRow,
+      quantityColumnTotals: quantityColumnTotals,
+      quantityGrandTotal: quantityGrandTotal,
       columnTotals: columnTotals,
       grandTotal: grandTotal,
     );
@@ -1837,6 +2124,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     required _PeriodGranularity granularity,
     required Set<String> selectedQuarterKeys,
     required Set<String> selectedYearKeys,
+    required _NetValueReportScope reportScope,
+    required Set<_ArrowFixSubdivision> arrowFixSubdivisions,
+    required Set<String> bambooSpineRanges,
   }) {
     final filteredOrders = <OrderRow>[];
     for (final order in orders) {
@@ -1865,18 +2155,521 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     }
 
     final orderById = {for (final order in filteredOrders) order.oId: order};
+    final catalogueById = {for (final item in catalogueItems) item.icId: item};
     final filteredItems = orderedItems
-        .where((item) => orderById.containsKey(item.ioOrderId))
+        .where(
+          (item) =>
+              orderById.containsKey(item.ioOrderId) &&
+              _matchesNetValueReportScope(
+                item: item,
+                catalogueById: catalogueById,
+                scope: reportScope,
+                arrowFixSubdivisions: arrowFixSubdivisions,
+                bambooSpineRanges: bambooSpineRanges,
+              ),
+        )
         .toList(growable: false);
-
-    final catalogueById = {
-      for (final item in catalogueItems) item.icId: item,
-    };
 
     return _ChartFilterContext(
       orderById: orderById,
       filteredItems: filteredItems,
       catalogueById: catalogueById,
+    );
+  }
+
+  bool _matchesNetValueReportScope({
+    required ItemOrderedRow item,
+    required Map<int, ItemCatalogueRow> catalogueById,
+    required _NetValueReportScope scope,
+    required Set<_ArrowFixSubdivision> arrowFixSubdivisions,
+    required Set<String> bambooSpineRanges,
+  }) {
+    if (scope == _NetValueReportScope.allArticles) {
+      return true;
+    }
+
+    final idi = _resolvedItemIdi(item: item, catalogueById: catalogueById);
+    if (idi.isEmpty) {
+      return false;
+    }
+
+    if (scope == _NetValueReportScope.bamboo) {
+      final bamboo = _parseBambooArticle(idi);
+      if (bamboo == null) {
+        return false;
+      }
+      if (bambooSpineRanges.isEmpty) {
+        return true;
+      }
+      return bambooSpineRanges.contains(bamboo.spineRange);
+    }
+
+    final matchedPrefix = _arrowFixIdiPrefixes.firstWhere(
+      (prefix) => idi.startsWith(prefix),
+      orElse: () => '',
+    );
+    if (matchedPrefix.isEmpty) {
+      return false;
+    }
+    return _matchesArrowFixSubdivision(
+      prefix: matchedPrefix,
+      subdivisions: arrowFixSubdivisions,
+    );
+  }
+
+  bool _matchesArrowFixSubdivision({
+    required String prefix,
+    required Set<_ArrowFixSubdivision> subdivisions,
+  }) {
+    if (subdivisions.isEmpty) {
+      return true;
+    }
+    if (prefix == 'PA1-' && subdivisions.contains(_ArrowFixSubdivision.pa1)) {
+      return true;
+    }
+    if (prefix == 'PA2-' && subdivisions.contains(_ArrowFixSubdivision.pa2)) {
+      return true;
+    }
+    if (prefix == 'PA3-' && subdivisions.contains(_ArrowFixSubdivision.pa3)) {
+      return true;
+    }
+    return false;
+  }
+
+  String _arrowFixSubdivisionLabel(Set<_ArrowFixSubdivision> subdivisions) {
+    if (subdivisions.isEmpty || subdivisions.length == 3) {
+      return 'PA1 + PA2 + PA3';
+    }
+    final labels = <String>[
+      if (subdivisions.contains(_ArrowFixSubdivision.pa1)) 'PA1',
+      if (subdivisions.contains(_ArrowFixSubdivision.pa2)) 'PA2',
+      if (subdivisions.contains(_ArrowFixSubdivision.pa3)) 'PA3',
+    ];
+    return labels.join(' + ');
+  }
+
+  String _resolvedItemIdi({
+    required ItemOrderedRow item,
+    required Map<int, ItemCatalogueRow> catalogueById,
+  }) {
+    final catalogueIdi = catalogueById[item.ioItemId]?.icIdi.trim() ?? '';
+    final orderedIdi = item.ioIdi.trim();
+    return (catalogueIdi.isNotEmpty ? catalogueIdi : orderedIdi).toUpperCase();
+  }
+
+  _BambooArticleInfo? _parseBambooArticle(String idi) {
+    final match = RegExp(
+      r'^BS-(\d{4})(S)?$',
+    ).firstMatch(idi.trim().toUpperCase());
+    if (match == null) {
+      return null;
+    }
+    final spineRange = match.group(1);
+    if (spineRange == null || spineRange.isEmpty) {
+      return null;
+    }
+    final bundleSuffix = match.group(2);
+    final shaftsPerUnit = bundleSuffix == null ? 1 : 6;
+    return _BambooArticleInfo(
+      spineRange: spineRange,
+      shaftsPerUnit: shaftsPerUnit,
+    );
+  }
+
+  double _reportSoldUnitQuantity({
+    required ItemOrderedRow item,
+    required Map<int, ItemCatalogueRow> catalogueById,
+    required _NetValueReportScope reportScope,
+  }) {
+    if (reportScope != _NetValueReportScope.bamboo) {
+      return item.ioQuantity.toDouble();
+    }
+    final idi = _resolvedItemIdi(item: item, catalogueById: catalogueById);
+    final bamboo = _parseBambooArticle(idi);
+    if (bamboo == null) {
+      return item.ioQuantity.toDouble();
+    }
+    return item.ioQuantity * bamboo.shaftsPerUnit.toDouble();
+  }
+
+  List<String> _availableBambooSpineRanges({
+    required List<ItemOrderedRow> orderedItems,
+    required List<ItemCatalogueRow> catalogueItems,
+  }) {
+    final catalogueById = {for (final item in catalogueItems) item.icId: item};
+    final values = <String>{};
+    for (final ordered in orderedItems) {
+      final idi = _resolvedItemIdi(item: ordered, catalogueById: catalogueById);
+      final bamboo = _parseBambooArticle(idi);
+      if (bamboo == null) {
+        continue;
+      }
+      values.add(bamboo.spineRange);
+    }
+    final sorted = values.toList(growable: false)
+      ..sort((a, b) => int.parse(a).compareTo(int.parse(b)));
+    return sorted;
+  }
+
+  Set<String> _normalizeBambooSpineSelection({
+    required List<String> allValues,
+    required Set<String> selectedValues,
+  }) {
+    return selectedValues.where(allValues.contains).toSet();
+  }
+
+  Widget _bambooSpineFilterButton(List<String> values) {
+    final selected = _normalizeBambooSpineSelection(
+      allValues: values,
+      selectedValues: _selectedBambooSpineRanges,
+    );
+    final hasSelection = selected.isNotEmpty;
+    final allSelected =
+        hasSelection &&
+        values.isNotEmpty &&
+        selected.length == values.length &&
+        selected.containsAll(values);
+    final label = hasSelection
+        ? (allSelected ? 'Spine (alle)' : 'Spine (${selected.length})')
+        : 'Spine (alle)';
+
+    return OutlinedButton.icon(
+      onPressed: values.isEmpty
+          ? null
+          : () => _showBambooSpineFilterDialog(values),
+      icon: const Icon(Icons.tune_outlined),
+      label: Text(label),
+    );
+  }
+
+  Future<void> _showBambooSpineFilterDialog(List<String> values) async {
+    final workingSelection = _normalizeBambooSpineSelection(
+      allValues: values,
+      selectedValues: _selectedBambooSpineRanges,
+    ).toSet();
+
+    final result = await showDialog<Set<String>>(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Bambus Spine filtern'),
+              content: SizedBox(
+                width: 420,
+                child: values.isEmpty
+                    ? const Text('Keine Bambus-Spinebereiche vorhanden.')
+                    : ListView(
+                        shrinkWrap: true,
+                        children: [
+                          for (final spine in values)
+                            CheckboxListTile(
+                              value: workingSelection.contains(spine),
+                              title: Text(spine),
+                              controlAffinity: ListTileControlAffinity.leading,
+                              onChanged: (checked) {
+                                setDialogState(() {
+                                  if (checked == true) {
+                                    workingSelection.add(spine);
+                                  } else {
+                                    workingSelection.remove(spine);
+                                  }
+                                });
+                              },
+                            ),
+                        ],
+                      ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () =>
+                      Navigator.of(context).pop(_selectedBambooSpineRanges),
+                  child: const Text('Abbrechen'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(<String>{}),
+                  child: const Text('Alle'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(workingSelection),
+                  child: const Text('Uebernehmen'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (!mounted || result == null) {
+      return;
+    }
+
+    setState(() {
+      _selectedBambooSpineRanges = result.where(values.contains).toSet();
+    });
+  }
+
+  String _bambooSpineSelectionLabel({
+    required List<String> allValues,
+    required Set<String> selectedValues,
+  }) {
+    final selected = _normalizeBambooSpineSelection(
+      allValues: allValues,
+      selectedValues: selectedValues,
+    );
+    if (selected.isEmpty ||
+        (allValues.isNotEmpty &&
+            selected.length == allValues.length &&
+            selected.containsAll(allValues))) {
+      return 'alle';
+    }
+    final sorted = selected.toList(growable: false)
+      ..sort((a, b) => int.parse(a).compareTo(int.parse(b)));
+    return sorted.join(', ');
+  }
+
+  List<_BambooTopDemandRow> _buildBambooTopDemandByPeriod({
+    required _ChartFilterContext context,
+    required _PeriodGranularity granularity,
+  }) {
+    final quantityByPeriod = <String, Map<String, double>>{};
+    final periodLabelByKey = <String, String>{};
+
+    for (final item in context.filteredItems) {
+      final order = context.orderById[item.ioOrderId];
+      if (order == null) {
+        continue;
+      }
+      final delivery = wareinsatzParseDeliveryDate(order.oDelivery);
+      if (delivery == null) {
+        continue;
+      }
+      final idi = _resolvedItemIdi(
+        item: item,
+        catalogueById: context.catalogueById,
+      );
+      final bamboo = _parseBambooArticle(idi);
+      if (bamboo == null) {
+        continue;
+      }
+
+      late final String periodKey;
+      late final String periodLabel;
+      switch (granularity) {
+        case _PeriodGranularity.month:
+          periodKey =
+              '${delivery.year}-${delivery.month.toString().padLeft(2, '0')}';
+          periodLabel =
+              '${delivery.month.toString().padLeft(2, '0')}/${delivery.year}';
+        case _PeriodGranularity.quarter:
+          final quarter = ((delivery.month - 1) ~/ 3) + 1;
+          periodKey = '${delivery.year}-Q$quarter';
+          periodLabel = 'Q$quarter ${delivery.year}';
+        case _PeriodGranularity.year:
+          periodKey = delivery.year.toString();
+          periodLabel = periodKey;
+        case _PeriodGranularity.total:
+          periodKey = delivery.year.toString();
+          periodLabel = periodKey;
+      }
+
+      periodLabelByKey[periodKey] = periodLabel;
+      final spineQuantities = quantityByPeriod.putIfAbsent(
+        periodKey,
+        () => <String, double>{},
+      );
+      spineQuantities.update(
+        bamboo.spineRange,
+        (value) =>
+            value +
+            _reportSoldUnitQuantity(
+              item: item,
+              catalogueById: context.catalogueById,
+              reportScope: _NetValueReportScope.bamboo,
+            ),
+        ifAbsent: () => _reportSoldUnitQuantity(
+          item: item,
+          catalogueById: context.catalogueById,
+          reportScope: _NetValueReportScope.bamboo,
+        ),
+      );
+    }
+
+    if (quantityByPeriod.isEmpty) {
+      return const <_BambooTopDemandRow>[];
+    }
+
+    final periodKeys = quantityByPeriod.keys.toList(growable: false)
+      ..sort((a, b) => a.compareTo(b));
+    final rows = <_BambooTopDemandRow>[];
+
+    for (final periodKey in periodKeys) {
+      final entries = quantityByPeriod[periodKey]?.entries.toList(
+        growable: false,
+      );
+      if (entries == null || entries.isEmpty) {
+        continue;
+      }
+      final sortedEntries = List<MapEntry<String, double>>.from(entries)
+        ..sort((a, b) {
+          final qtyCompare = b.value.compareTo(a.value);
+          if (qtyCompare != 0) {
+            return qtyCompare;
+          }
+          return a.key.compareTo(b.key);
+        });
+      final topQuantity = sortedEntries.first.value;
+      final topSpines = sortedEntries
+          .where((entry) => (entry.value - topQuantity).abs() < 0.0000001)
+          .map((entry) => entry.key)
+          .toList(growable: false);
+      rows.add(
+        _BambooTopDemandRow(
+          periodLabel: periodLabelByKey[periodKey] ?? periodKey,
+          topSpineLabel: topSpines.join(', '),
+          soldShafts: topQuantity,
+        ),
+      );
+    }
+
+    return rows;
+  }
+
+  List<_BambooOverallTopRow> _buildBambooTopDemandOverall({
+    required _ChartFilterContext context,
+    required int topLimit,
+  }) {
+    final quantityBySpine = <String, double>{};
+
+    for (final item in context.filteredItems) {
+      final idi = _resolvedItemIdi(
+        item: item,
+        catalogueById: context.catalogueById,
+      );
+      final bamboo = _parseBambooArticle(idi);
+      if (bamboo == null) {
+        continue;
+      }
+      quantityBySpine.update(
+        bamboo.spineRange,
+        (value) =>
+            value +
+            _reportSoldUnitQuantity(
+              item: item,
+              catalogueById: context.catalogueById,
+              reportScope: _NetValueReportScope.bamboo,
+            ),
+        ifAbsent: () => _reportSoldUnitQuantity(
+          item: item,
+          catalogueById: context.catalogueById,
+          reportScope: _NetValueReportScope.bamboo,
+        ),
+      );
+    }
+
+    if (quantityBySpine.isEmpty) {
+      return const <_BambooOverallTopRow>[];
+    }
+
+    final entries = quantityBySpine.entries.toList(growable: false)
+      ..sort((a, b) {
+        final qtyCompare = b.value.compareTo(a.value);
+        if (qtyCompare != 0) {
+          return qtyCompare;
+        }
+        return a.key.compareTo(b.key);
+      });
+
+    final limited = entries.take(topLimit).toList(growable: false);
+    return List<_BambooOverallTopRow>.generate(limited.length, (index) {
+      final entry = limited[index];
+      return _BambooOverallTopRow(
+        rank: index + 1,
+        spineRange: entry.key,
+        soldShafts: entry.value,
+      );
+    });
+  }
+
+  Widget _buildBambooTopDemandCard({
+    required List<_BambooTopDemandRow> rows,
+    required _PeriodGranularity granularity,
+    required List<_BambooOverallTopRow> overallRows,
+    required int overallTopLimit,
+  }) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Top-Spine je ${_chartGranularityLabel(granularity)}',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 8),
+            if (rows.isEmpty)
+              const Text('Keine Bambus-Nachfrage im gewaehlten Zeitraum.')
+            else
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  columns: const [
+                    DataColumn(label: Text('Zeitraum')),
+                    DataColumn(label: Text('Top Spine')),
+                    DataColumn(
+                      numeric: true,
+                      label: Text('Verkaufte Schaefte (Stk)'),
+                    ),
+                  ],
+                  rows: [
+                    for (final row in rows)
+                      DataRow(
+                        cells: [
+                          DataCell(Text(row.periodLabel)),
+                          DataCell(Text(row.topSpineLabel)),
+                          DataCell(Text(_formatQuantity(row.soldShafts))),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 16),
+            Text(
+              'Top Spine gesamt (Top $overallTopLimit)',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 8),
+            if (overallRows.isEmpty)
+              const Text('Keine Bambus-Gesamtnachfrage vorhanden.')
+            else
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  columns: const [
+                    DataColumn(numeric: true, label: Text('#')),
+                    DataColumn(label: Text('Spinebereich')),
+                    DataColumn(
+                      numeric: true,
+                      label: Text('Verkaufte Schaefte (Stk)'),
+                    ),
+                  ],
+                  rows: [
+                    for (final row in overallRows)
+                      DataRow(
+                        cells: [
+                          DataCell(Text(row.rank.toString())),
+                          DataCell(Text(row.spineRange)),
+                          DataCell(Text(_formatQuantity(row.soldShafts))),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1898,6 +2691,8 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     _NetValueYearMonthTableData data, {
     required _PeriodGranularity granularity,
     required _NetValueSeriesFilter? seriesFilter,
+    required bool showSoldQuantityColumn,
+    required String quantityColumnLabel,
   }) {
     if (data.rowLabels.isEmpty) {
       return const Card(
@@ -1931,6 +2726,31 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       _PeriodGranularity.year => 'Jahr',
       _PeriodGranularity.total => 'Gesamt (Jahre)',
     };
+    Widget amountCell({
+      required double amount,
+      required FontWeight amountWeight,
+      double? quantity,
+      FontWeight quantityWeight = FontWeight.w500,
+    }) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            _formatMoneyEur(amount),
+            style: moneyCellStyle(amount, weight: amountWeight),
+          ),
+          if (showSoldQuantityColumn && quantity != null)
+            Text(
+              '${_formatQuantity(quantity)} Stk',
+              style: moneyCellStyle(
+                quantity,
+                weight: quantityWeight,
+              )?.copyWith(fontSize: 10),
+            ),
+        ],
+      );
+    }
 
     return Card(
       child: Padding(
@@ -1939,112 +2759,119 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Tabelle: $tableSeriesLabel nach $periodLabel',
+              showSoldQuantityColumn
+                  ? 'Tabelle: $tableSeriesLabel nach $periodLabel (inkl. $quantityColumnLabel je Zeiteinheit)'
+                  : 'Tabelle: $tableSeriesLabel nach $periodLabel',
               style: Theme.of(context).textTheme.titleSmall,
             ),
             const SizedBox(height: 8),
             Expanded(
               child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Align(
-                  alignment: Alignment.topLeft,
-                  child: DataTable(
-                    headingRowHeight: 36,
-                    dataRowMinHeight: 34,
-                    dataRowMaxHeight: 38,
-                    horizontalMargin: 10,
-                    columnSpacing: 12,
-                    headingTextStyle: Theme.of(context)
-                        .textTheme
-                        .labelSmall
-                        ?.copyWith(fontSize: 11, fontWeight: FontWeight.w700),
-                    dataTextStyle: Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(fontSize: 11),
-                    columns: [
-                      DataColumn(label: Text(data.rowHeaderLabel)),
-                      for (final columnLabel in data.columnLabels)
-                        DataColumn(numeric: true, label: Text(columnLabel)),
-                      DataColumn(
-                        numeric: true,
-                        label: Text(
-                          granularity == _PeriodGranularity.total
-                              ? 'Summe ${data.columnLabels.first}'
-                              : 'Summe Jahr',
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: DataTable(
+                      headingRowHeight: 36,
+                      dataRowMinHeight: 34,
+                      dataRowMaxHeight: 38,
+                      horizontalMargin: 10,
+                      columnSpacing: 12,
+                      headingTextStyle: Theme.of(context).textTheme.labelSmall
+                          ?.copyWith(fontSize: 11, fontWeight: FontWeight.w700),
+                      dataTextStyle: Theme.of(
+                        context,
+                      ).textTheme.bodySmall?.copyWith(fontSize: 11),
+                      columns: [
+                        DataColumn(label: Text(data.rowHeaderLabel)),
+                        for (final columnLabel in data.columnLabels)
+                          DataColumn(numeric: true, label: Text(columnLabel)),
+                        DataColumn(
+                          numeric: true,
+                          label: Text(
+                            granularity == _PeriodGranularity.total
+                                ? 'Summe ${data.columnLabels.first}'
+                                : 'Summe Jahr',
+                          ),
                         ),
-                      ),
-                    ],
-                    rows: [
-                      for (final rowLabel in data.rowLabels)
+                      ],
+                      rows: [
+                        for (final rowLabel in data.rowLabels)
+                          DataRow(
+                            cells: [
+                              DataCell(Text(rowLabel)),
+                              for (
+                                var columnIndex = 0;
+                                columnIndex < data.columnLabels.length;
+                                columnIndex++
+                              )
+                                DataCell(
+                                  amountCell(
+                                    amount:
+                                        (data.valuesByRow[rowLabel] ??
+                                        const <double>[])[columnIndex],
+                                    amountWeight: FontWeight.w400,
+                                    quantity:
+                                        (data.quantityValuesByRow[rowLabel] ??
+                                        const <double>[])[columnIndex],
+                                  ),
+                                ),
+                              DataCell(
+                                amountCell(
+                                  amount:
+                                      (data.valuesByRow[rowLabel] ??
+                                              const <double>[])
+                                          .fold<double>(
+                                            0,
+                                            (sum, value) => sum + value,
+                                          ),
+                                  amountWeight: FontWeight.w700,
+                                  quantity:
+                                      (data.quantityValuesByRow[rowLabel] ??
+                                              const <double>[])
+                                          .fold<double>(
+                                            0,
+                                            (sum, value) => sum + value,
+                                          ),
+                                  quantityWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
                         DataRow(
                           cells: [
-                            DataCell(Text(rowLabel)),
+                            const DataCell(
+                              Text(
+                                'Summe',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                            ),
                             for (
                               var columnIndex = 0;
-                              columnIndex < data.columnLabels.length;
+                              columnIndex < data.columnTotals.length;
                               columnIndex++
                             )
                               DataCell(
-                                // Nullwerte werden bewusst visuell hervorgehoben.
-                                Text(
-                                  _formatMoneyEur(
-                                    (data.valuesByRow[rowLabel] ??
-                                        const <double>[])[columnIndex],
-                                  ),
-                                  style: moneyCellStyle(
-                                    (data.valuesByRow[rowLabel] ??
-                                        const <double>[])[columnIndex],
-                                  ),
+                                amountCell(
+                                  amount: data.columnTotals[columnIndex],
+                                  amountWeight: FontWeight.w700,
+                                  quantity:
+                                      data.quantityColumnTotals[columnIndex],
+                                  quantityWeight: FontWeight.w600,
                                 ),
                               ),
                             DataCell(
-                              // Jahressumme ebenfalls rot, falls exakt 0.
-                              Text(
-                                _formatMoneyEur(
-                                  (data.valuesByRow[rowLabel] ?? const <double>[])
-                                      .fold<double>(0, (sum, value) => sum + value),
-                                ),
-                                style: moneyCellStyle(
-                                  (data.valuesByRow[rowLabel] ?? const <double>[])
-                                      .fold<double>(0, (sum, value) => sum + value),
-                                  weight: FontWeight.w700,
-                                ),
+                              amountCell(
+                                amount: data.grandTotal,
+                                amountWeight: FontWeight.w800,
+                                quantity: data.quantityGrandTotal,
+                                quantityWeight: FontWeight.w700,
                               ),
                             ),
                           ],
                         ),
-                      DataRow(
-                        cells: [
-                          const DataCell(
-                            Text(
-                              'Summe',
-                              style: TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                          for (final columnTotal in data.columnTotals)
-                            DataCell(
-                              // Monatssummen werden konsistent eingefaerbt.
-                              Text(
-                                _formatMoneyEur(columnTotal),
-                                style: moneyCellStyle(
-                                  columnTotal,
-                                  weight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          DataCell(
-                            // Gesamtsumme in starker Gewichtung, bei 0 ebenfalls rot.
-                            Text(
-                              _formatMoneyEur(data.grandTotal),
-                              style: moneyCellStyle(
-                                data.grandTotal,
-                                weight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -2148,624 +2975,704 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         .clamp(220.0, 420.0)
         .toDouble();
 
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Wareneinsatz',
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Aggregation nach Versand-Datum. Σ Verkauf netto basiert auf den tatsaechlichen Positionswerten (io_total_price); BOM-Komponenten werden mengenmaessig beruecksichtigt.',
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SegmentedButton<_PeriodGranularity>(
-                segments: const [
-                  ButtonSegment(
-                    value: _PeriodGranularity.month,
-                    label: Text('Monat'),
-                  ),
-                  ButtonSegment(
-                    value: _PeriodGranularity.quarter,
-                    label: Text('Quartal'),
-                  ),
-                  ButtonSegment(
-                    value: _PeriodGranularity.year,
-                    label: Text('Jahr'),
-                  ),
-                  ButtonSegment(
-                    value: _PeriodGranularity.total,
-                    label: Text('Gesamt'),
-                  ),
-                ],
-                selected: {_selectedGranularity},
-                onSelectionChanged: (selection) {
-                  final next = selection.first;
-                  setState(() {
-                    _selectedGranularity = next;
-                    _ensurePeriodDefaults();
-                  });
-                },
-              ),
-              SegmentedButton<WareinsatzScope>(
-                segments: const [
-                  ButtonSegment(
-                    value: WareinsatzScope.all,
-                    label: Text('Alle Positionen'),
-                  ),
-                  ButtonSegment(
-                    value: WareinsatzScope.bomOnly,
-                    label: Text('nur BOM-Komponenten'),
-                  ),
-                  ButtonSegment(
-                    value: WareinsatzScope.withoutBom,
-                    label: Text('nur ohne BOM'),
-                  ),
-                ],
-                selected: {_selectedScope},
-                onSelectionChanged: (selection) {
-                  setState(() {
-                    _selectedScope = selection.first;
-                  });
-                },
-              ),
-              if (showFinancialColumns)
-                SegmentedButton<_MarginDisplay>(
-                  segments: const [
-                    ButtonSegment(
-                      value: _MarginDisplay.absolute,
-                      label: Text('Marge EUR'),
+    return LayoutBuilder(
+      builder: (context, viewportConstraints) {
+        final viewportHeight = viewportConstraints.maxHeight.isFinite
+            ? viewportConstraints.maxHeight
+            : MediaQuery.sizeOf(context).height;
+        final viewportWidth = viewportConstraints.maxWidth.isFinite
+            ? viewportConstraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+
+        final bool isCompactHeight = viewportHeight < 760;
+        final bool isMediumHeight = viewportHeight < 940;
+        final bool isNarrowWidth = viewportWidth < 1100;
+        final bool isVeryNarrowWidth = viewportWidth < 860;
+
+        final double mainTableHeightFactor = switch ((
+          isCompactHeight,
+          isMediumHeight,
+          isVeryNarrowWidth,
+          isNarrowWidth,
+        )) {
+          (true, _, true, _) => 0.38,
+          (true, _, _, true) => 0.41,
+          (true, _, _, _) => 0.44,
+          (false, true, true, _) => 0.45,
+          (false, true, _, true) => 0.49,
+          (false, true, _, _) => 0.52,
+          (false, false, true, _) => 0.50,
+          (false, false, _, true) => 0.54,
+          (false, false, _, _) => 0.58,
+        };
+        final mainTableHeight = (viewportHeight * mainTableHeightFactor)
+            .clamp(220.0, 720.0)
+            .toDouble();
+
+        return SingleChildScrollView(
+          child: Padding(
+            padding: _analyticsContentPadding(context),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Wareneinsatz',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Aggregation nach Versand-Datum. Σ Verkauf netto basiert auf den tatsaechlichen Positionswerten (io_total_price); BOM-Komponenten werden mengenmaessig beruecksichtigt.',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SegmentedButton<_PeriodGranularity>(
+                      segments: const [
+                        ButtonSegment(
+                          value: _PeriodGranularity.month,
+                          label: Text('Monat'),
+                        ),
+                        ButtonSegment(
+                          value: _PeriodGranularity.quarter,
+                          label: Text('Quartal'),
+                        ),
+                        ButtonSegment(
+                          value: _PeriodGranularity.year,
+                          label: Text('Jahr'),
+                        ),
+                        ButtonSegment(
+                          value: _PeriodGranularity.total,
+                          label: Text('Gesamt'),
+                        ),
+                      ],
+                      selected: {_selectedGranularity},
+                      onSelectionChanged: (selection) {
+                        final next = selection.first;
+                        setState(() {
+                          _selectedGranularity = next;
+                          _ensurePeriodDefaults();
+                        });
+                      },
                     ),
-                    ButtonSegment(
-                      value: _MarginDisplay.percent,
-                      label: Text('Marge % auf EK'),
+                    SegmentedButton<WareinsatzScope>(
+                      segments: const [
+                        ButtonSegment(
+                          value: WareinsatzScope.all,
+                          label: Text('Alle Positionen'),
+                        ),
+                        ButtonSegment(
+                          value: WareinsatzScope.bomOnly,
+                          label: Text('nur BOM-Komponenten'),
+                        ),
+                        ButtonSegment(
+                          value: WareinsatzScope.withoutBom,
+                          label: Text('nur ohne BOM'),
+                        ),
+                      ],
+                      selected: {_selectedScope},
+                      onSelectionChanged: (selection) {
+                        setState(() {
+                          _selectedScope = selection.first;
+                        });
+                      },
+                    ),
+                    if (showFinancialColumns)
+                      SegmentedButton<_MarginDisplay>(
+                        segments: const [
+                          ButtonSegment(
+                            value: _MarginDisplay.absolute,
+                            label: Text('Marge EUR'),
+                          ),
+                          ButtonSegment(
+                            value: _MarginDisplay.percent,
+                            label: Text('Marge % auf EK'),
+                          ),
+                        ],
+                        selected: {_selectedMarginDisplay},
+                        onSelectionChanged: (selection) {
+                          setState(() {
+                            _selectedMarginDisplay = selection.first;
+                          });
+                        },
+                      ),
+                    if (_selectedGranularity == _PeriodGranularity.month)
+                      _monthFilterButton(monthKeys),
+                    if (_selectedGranularity == _PeriodGranularity.quarter)
+                      _periodDropdown(
+                        label: 'Quartal',
+                        value: _selectedQuarterKey,
+                        values: quarterKeys,
+                        onChanged: (value) =>
+                            setState(() => _selectedQuarterKey = value),
+                      ),
+                    if (_selectedGranularity == _PeriodGranularity.year)
+                      _periodDropdown(
+                        label: 'Jahr',
+                        value: _selectedYearKey,
+                        values: yearKeys,
+                        onChanged: (value) =>
+                            setState(() => _selectedYearKey = value),
+                      ),
+                    _tradeShowFilterButton(tradeShowOptions),
+                    SegmentedButton<WareinsatzPuttFilter>(
+                      segments: const [
+                        ButtonSegment(
+                          value: WareinsatzPuttFilter.all,
+                          label: Text('PUTT: alle'),
+                        ),
+                        ButtonSegment(
+                          value: WareinsatzPuttFilter.onlyPutt,
+                          label: Text('nur PUTT'),
+                        ),
+                        ButtonSegment(
+                          value: WareinsatzPuttFilter.withoutPutt,
+                          label: Text('ohne PUTT'),
+                        ),
+                      ],
+                      selected: {_selectedPuttFilter},
+                      onSelectionChanged: (selection) {
+                        setState(() {
+                          _selectedPuttFilter = selection.first;
+                        });
+                      },
+                    ),
+                    FilledButton.icon(
+                      onPressed: rows.isEmpty
+                          ? null
+                          : () => _exportWareinsatzCsv(rows),
+                      icon: const Icon(Icons.table_chart_outlined),
+                      label: const Text('CSV exportieren'),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: rows.isEmpty
+                          ? null
+                          : () => _exportWareinsatzPdf(rows),
+                      icon: const Icon(Icons.picture_as_pdf_outlined),
+                      label: const Text('PDF exportieren'),
                     ),
                   ],
-                  selected: {_selectedMarginDisplay},
-                  onSelectionChanged: (selection) {
-                    setState(() {
-                      _selectedMarginDisplay = selection.first;
-                    });
-                  },
                 ),
-              if (_selectedGranularity == _PeriodGranularity.month)
-                _monthFilterButton(monthKeys),
-              if (_selectedGranularity == _PeriodGranularity.quarter)
-                _periodDropdown(
-                  label: 'Quartal',
-                  value: _selectedQuarterKey,
-                  values: quarterKeys,
-                  onChanged: (value) =>
-                      setState(() => _selectedQuarterKey = value),
-                ),
-              if (_selectedGranularity == _PeriodGranularity.year)
-                _periodDropdown(
-                  label: 'Jahr',
-                  value: _selectedYearKey,
-                  values: yearKeys,
-                  onChanged: (value) =>
-                      setState(() => _selectedYearKey = value),
-                ),
-              _tradeShowFilterButton(tradeShowOptions),
-              SegmentedButton<WareinsatzPuttFilter>(
-                segments: const [
-                  ButtonSegment(
-                    value: WareinsatzPuttFilter.all,
-                    label: Text('PUTT: alle'),
-                  ),
-                  ButtonSegment(
-                    value: WareinsatzPuttFilter.onlyPutt,
-                    label: Text('nur PUTT'),
-                  ),
-                  ButtonSegment(
-                    value: WareinsatzPuttFilter.withoutPutt,
-                    label: Text('ohne PUTT'),
-                  ),
-                ],
-                selected: {_selectedPuttFilter},
-                onSelectionChanged: (selection) {
-                  setState(() {
-                    _selectedPuttFilter = selection.first;
-                  });
-                },
-              ),
-              FilledButton.icon(
-                onPressed: rows.isEmpty
-                    ? null
-                    : () => _exportWareinsatzCsv(rows),
-                icon: const Icon(Icons.table_chart_outlined),
-                label: const Text('CSV exportieren'),
-              ),
-              FilledButton.tonalIcon(
-                onPressed: rows.isEmpty
-                    ? null
-                    : () => _exportWareinsatzPdf(rows),
-                icon: const Icon(Icons.picture_as_pdf_outlined),
-                label: const Text('PDF exportieren'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 16,
-            runSpacing: 8,
-            children: [
-              _summaryChip('Auftraege', '${filteredOrders.length}'),
-              if (_selectedGranularity == _PeriodGranularity.month &&
-                  _selectedMonthKeys.isNotEmpty)
-                _summaryChip(
-                  'Monate',
-                  (() {
-                    final sorted = _selectedMonthKeys.toList(growable: false)
-                      ..sort();
-                    if (sorted.length == 1) {
-                      return sorted.first;
-                    }
-                    return '${sorted.first} bis ${sorted.last} (${sorted.length})';
-                  })(),
-                ),
-              if (_selectedTradeShows.isNotEmpty)
-                _summaryChip('Trade Show', _selectedTradeShows.join(', ')),
-              if (_selectedPuttFilter != WareinsatzPuttFilter.all)
-                _summaryChip(
-                  'PUTT',
-                  _selectedPuttFilter == WareinsatzPuttFilter.onlyPutt
-                      ? 'nur PUTT'
-                      : 'ohne PUTT',
-                ),
-              if (showMengeOhneBomColumn)
-                _summaryChip(
-                  'Menge ohne BOM',
-                  _formatQuantity(totalMengeOhneBom),
-                ),
-              if (showBomMengeColumn)
-                _summaryChip('BOM-Menge', _formatQuantity(totalBomQty)),
-              if (showGesamtmengeColumn)
-                _summaryChip('Gesamtmenge', _formatQuantity(totalGesamtmenge)),
-              if (showFinancialColumns) ...[
-                _summaryChip('Σ Wert EK (EUR)', _formatMoney(totalValue)),
-                _summaryChip('Σ Verkauf (EUR)', _formatMoney(totalSalesNet)),
-                _summaryChip(
-                  _selectedMarginDisplay == _MarginDisplay.percent
-                      ? 'Marge % auf EK'
-                      : 'Marge EUR',
-                  _selectedMarginDisplay == _MarginDisplay.percent
-                      ? _formatPercent(totalMarginPercent)
-                      : _formatMoney(totalMargin),
-                ),
-              ],
-            ],
-          ),
-          if (showFinancialColumns) ...[
-            const SizedBox(height: 12),
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: ExpansionTile(
-                title: const Text(
-                  'Diagnose: Auftragsbeitraege zu Σ Verkauf (netto, scope-konsistent)',
-                ),
-                subtitle: Text(
-                  '${orderNetContributions.length} Auftraege • Summe ${_formatMoney(orderNetContributions.fold<double>(0, (sum, row) => sum + row.netSalesEur))} EUR',
-                ),
-                children: [
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                      child: FilledButton.tonalIcon(
-                        onPressed: orderNetContributions.isEmpty
-                            ? null
-                            : () => _exportOrderNetContributionsCsv(
-                                orderNetContributions,
-                              ),
-                        icon: const Icon(Icons.table_chart_outlined),
-                        label: const Text('Diagnose-CSV exportieren'),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 8,
+                  children: [
+                    _summaryChip('Auftraege', '${filteredOrders.length}'),
+                    if (_selectedGranularity == _PeriodGranularity.month &&
+                        _selectedMonthKeys.isNotEmpty)
+                      _summaryChip(
+                        'Monate',
+                        (() {
+                          final sorted = _selectedMonthKeys.toList(
+                            growable: false,
+                          )..sort();
+                          if (sorted.length == 1) {
+                            return sorted.first;
+                          }
+                          return '${sorted.first} bis ${sorted.last} (${sorted.length})';
+                        })(),
                       ),
-                    ),
-                  ),
-                  SizedBox(
-                    height: diagnosticsTableMaxHeight,
-                    child: DataTable2(
-                      minWidth: 1250,
-                      fixedTopRows: 1,
-                      headingRowHeight: 68,
-                      columnSpacing: 14,
-                      horizontalMargin: 10,
-                      headingTextStyle: Theme.of(context).textTheme.labelMedium
-                          ?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 12,
-                            height: 1.2,
-                          ),
-                      headingRowColor: WidgetStateProperty.resolveWith(
-                        (_) => Theme.of(
-                          context,
-                        ).colorScheme.surfaceContainerHighest,
+                    if (_selectedTradeShows.isNotEmpty)
+                      _summaryChip(
+                        'Trade Show',
+                        _selectedTradeShows.join(', '),
                       ),
-                      columns: [
-                        DataColumn2(
-                          label: const Text(
-                            'Auftrag',
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
+                    if (_selectedPuttFilter != WareinsatzPuttFilter.all)
+                      _summaryChip(
+                        'PUTT',
+                        _selectedPuttFilter == WareinsatzPuttFilter.onlyPutt
+                            ? 'nur PUTT'
+                            : 'ohne PUTT',
+                      ),
+                    if (showMengeOhneBomColumn)
+                      _summaryChip(
+                        'Menge ohne BOM',
+                        _formatQuantity(totalMengeOhneBom),
+                      ),
+                    if (showBomMengeColumn)
+                      _summaryChip('BOM-Menge', _formatQuantity(totalBomQty)),
+                    if (showGesamtmengeColumn)
+                      _summaryChip(
+                        'Gesamtmenge',
+                        _formatQuantity(totalGesamtmenge),
+                      ),
+                    if (showFinancialColumns) ...[
+                      _summaryChip('Σ Wert EK (EUR)', _formatMoney(totalValue)),
+                      _summaryChip(
+                        'Σ Verkauf (EUR)',
+                        _formatMoney(totalSalesNet),
+                      ),
+                      _summaryChip(
+                        _selectedMarginDisplay == _MarginDisplay.percent
+                            ? 'Marge % auf EK'
+                            : 'Marge EUR',
+                        _selectedMarginDisplay == _MarginDisplay.percent
+                            ? _formatPercent(totalMarginPercent)
+                            : _formatMoney(totalMargin),
+                      ),
+                    ],
+                  ],
+                ),
+                if (showFinancialColumns) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: ExpansionTile(
+                      title: const Text(
+                        'Diagnose: Auftragsbeitraege zu Σ Verkauf (netto, scope-konsistent)',
+                      ),
+                      subtitle: Text(
+                        '${orderNetContributions.length} Auftraege • Summe ${_formatMoney(orderNetContributions.fold<double>(0, (sum, row) => sum + row.netSalesEur))} EUR',
+                      ),
+                      children: [
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                            child: FilledButton.tonalIcon(
+                              onPressed: orderNetContributions.isEmpty
+                                  ? null
+                                  : () => _exportOrderNetContributionsCsv(
+                                      orderNetContributions,
+                                    ),
+                              icon: const Icon(Icons.table_chart_outlined),
+                              label: const Text('Diagnose-CSV exportieren'),
+                            ),
                           ),
-                          fixedWidth: 130,
                         ),
-                        DataColumn2(
-                          label: const Text(
-                            'Versanddatum',
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
-                          ),
-                          fixedWidth: 150,
-                        ),
-                        DataColumn2(
-                          label: const Text(
-                            'Auftragsdatum',
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
-                          ),
-                          fixedWidth: 150,
-                        ),
-                        DataColumn2(
-                          label: const Text(
-                            'Waehrung',
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
-                          ),
-                          fixedWidth: 95,
-                        ),
-                        DataColumn2(
-                          label: const Text(
-                            'USD→EUR',
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
-                          ),
-                          numeric: true,
-                          fixedWidth: 125,
-                        ),
-                        DataColumn2(
-                          label: Text(
-                            'Berechnungsbasis\n($priceBasisCurrencyLabel)',
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
-                          ),
-                          numeric: true,
-                          fixedWidth: 200,
-                        ),
-                        DataColumn2(
-                          label: const Text(
-                            'MwSt %',
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
-                          ),
-                          numeric: true,
-                          fixedWidth: 95,
-                        ),
-                        DataColumn2(
-                          label: const Text(
-                            'Pos.',
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
-                          ),
-                          numeric: true,
-                          fixedWidth: 70,
-                        ),
-                        DataColumn2(
-                          label: const Text(
-                            'Netto (EUR)',
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
-                          ),
-                          numeric: true,
-                          fixedWidth: 145,
-                        ),
-                        DataColumn2(
-                          label: const Text(
-                            'Hinweis',
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
-                          ),
-                          size: ColumnSize.L,
-                        ),
-                      ],
-                      rows: [
-                        for (final contribution in orderNetContributions)
-                          DataRow(
-                            cells: [
-                              DataCell(Text(contribution.orderId)),
-                              DataCell(Text(contribution.deliveryDate)),
-                              DataCell(Text(contribution.orderDate)),
-                              DataCell(Text(contribution.currency)),
-                              DataCell(
-                                Text(_formatMoney(contribution.fxToEur)),
-                              ),
-                              DataCell(
-                                Text(
-                                  _formatMoney(contribution.priceBasisValue),
+                        SizedBox(
+                          height: diagnosticsTableMaxHeight,
+                          child: DataTable2(
+                            minWidth: 1250,
+                            fixedTopRows: 1,
+                            headingRowHeight: 68,
+                            columnSpacing: 14,
+                            horizontalMargin: 10,
+                            headingTextStyle: Theme.of(context)
+                                .textTheme
+                                .labelMedium
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 12,
+                                  height: 1.2,
                                 ),
+                            headingRowColor: WidgetStateProperty.resolveWith(
+                              (_) => Theme.of(
+                                context,
+                              ).colorScheme.surfaceContainerHighest,
+                            ),
+                            columns: [
+                              DataColumn2(
+                                label: const Text(
+                                  'Auftrag',
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
+                                ),
+                                fixedWidth: 130,
                               ),
-                              DataCell(
-                                Text(_formatMoney(contribution.vatRate)),
+                              DataColumn2(
+                                label: const Text(
+                                  'Versanddatum',
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
+                                ),
+                                fixedWidth: 150,
                               ),
-                              DataCell(Text(contribution.itemCount.toString())),
-                              DataCell(
-                                Text(_formatMoney(contribution.netSalesEur)),
+                              DataColumn2(
+                                label: const Text(
+                                  'Auftragsdatum',
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
+                                ),
+                                fixedWidth: 150,
                               ),
-                              DataCell(Text(contribution.hint)),
+                              DataColumn2(
+                                label: const Text(
+                                  'Waehrung',
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
+                                ),
+                                fixedWidth: 95,
+                              ),
+                              DataColumn2(
+                                label: const Text(
+                                  'USD→EUR',
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
+                                ),
+                                numeric: true,
+                                fixedWidth: 125,
+                              ),
+                              DataColumn2(
+                                label: Text(
+                                  'Berechnungsbasis\n($priceBasisCurrencyLabel)',
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
+                                ),
+                                numeric: true,
+                                fixedWidth: 200,
+                              ),
+                              DataColumn2(
+                                label: const Text(
+                                  'MwSt %',
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
+                                ),
+                                numeric: true,
+                                fixedWidth: 95,
+                              ),
+                              DataColumn2(
+                                label: const Text(
+                                  'Pos.',
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
+                                ),
+                                numeric: true,
+                                fixedWidth: 70,
+                              ),
+                              DataColumn2(
+                                label: const Text(
+                                  'Netto (EUR)',
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
+                                ),
+                                numeric: true,
+                                fixedWidth: 145,
+                              ),
+                              DataColumn2(
+                                label: const Text(
+                                  'Hinweis',
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
+                                ),
+                                size: ColumnSize.L,
+                              ),
+                            ],
+                            rows: [
+                              for (final contribution in orderNetContributions)
+                                DataRow(
+                                  cells: [
+                                    DataCell(Text(contribution.orderId)),
+                                    DataCell(Text(contribution.deliveryDate)),
+                                    DataCell(Text(contribution.orderDate)),
+                                    DataCell(Text(contribution.currency)),
+                                    DataCell(
+                                      Text(_formatMoney(contribution.fxToEur)),
+                                    ),
+                                    DataCell(
+                                      Text(
+                                        _formatMoney(
+                                          contribution.priceBasisValue,
+                                        ),
+                                      ),
+                                    ),
+                                    DataCell(
+                                      Text(_formatMoney(contribution.vatRate)),
+                                    ),
+                                    DataCell(
+                                      Text(contribution.itemCount.toString()),
+                                    ),
+                                    DataCell(
+                                      Text(
+                                        _formatMoney(contribution.netSalesEur),
+                                      ),
+                                    ),
+                                    DataCell(Text(contribution.hint)),
+                                  ],
+                                ),
                             ],
                           ),
+                        ),
                       ],
                     ),
                   ),
                 ],
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          TextField(
-            controller: _searchController,
-            decoration: InputDecoration(
-              labelText: 'Suchen in Bezeichnung, Beschreibung und Kategorie',
-              hintText:
-                  'Teiltext; kat:spitz; * fuer beliebig, ? fuer ein Zeichen, ! zum Ausschliessen',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _searchQuery.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'Suche loeschen',
-                      onPressed: _searchController.clear,
-                      icon: const Icon(Icons.clear),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _searchController,
+                  decoration: InputDecoration(
+                    labelText:
+                        'Suchen in Bezeichnung, Beschreibung und Kategorie',
+                    hintText:
+                        'Teiltext; kat:spitz; * fuer beliebig, ? fuer ein Zeichen, ! zum Ausschliessen',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _searchQuery.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Suche loeschen',
+                            onPressed: _searchController.clear,
+                            icon: const Icon(Icons.clear),
+                          ),
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    _summaryChip('Trefferzeilen', '${rows.length}'),
+                    _summaryChip(
+                      'Σ Menge ohne BOM',
+                      _formatQuantity(totalMengeOhneBom),
                     ),
-              border: const OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            children: [
-              _summaryChip('Trefferzeilen', '${rows.length}'),
-              _summaryChip(
-                'Σ Menge ohne BOM',
-                _formatQuantity(totalMengeOhneBom),
-              ),
-              _summaryChip(
-                'Σ EK netto (Treffer)',
-                _formatMoney(debugEkNettoFromRows),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: rows.isEmpty
-                ? const Center(
-                    child: Text('Keine Daten fuer den ausgewaehlten Zeitraum.'),
-                  )
-                : DataTable2(
-                    minWidth: showFinancialColumns ? 1450 : 1050,
-                    fixedTopRows: 1,
-                    headingRowHeight: 68,
-                    headingRowColor: WidgetStateProperty.resolveWith(
-                      (_) =>
-                          Theme.of(context).colorScheme.surfaceContainerHighest,
+                    _summaryChip(
+                      'Σ EK netto (Treffer)',
+                      _formatMoney(debugEkNettoFromRows),
                     ),
-                    columnSpacing: 14,
-                    horizontalMargin: 10,
-                    headingTextStyle: Theme.of(context).textTheme.labelMedium
-                        ?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12,
-                          height: 1.2,
-                        ),
-                    sortColumnIndex: effectiveSortColumnIndex,
-                    sortAscending: _tableSortAscending,
-                    columns: [
-                      DataColumn2(
-                        label: const Text(
-                          'Bezeichnung',
-                          maxLines: 2,
-                          softWrap: true,
-                          overflow: TextOverflow.visible,
-                        ),
-                        fixedWidth: 160,
-                        onSort: (columnIndex, ascending) =>
-                            _onWareneinsatzSortChanged(columnIndex, ascending),
-                      ),
-                      DataColumn2(
-                        label: const Text(
-                          'Beschreibung',
-                          maxLines: 2,
-                          softWrap: true,
-                          overflow: TextOverflow.visible,
-                        ),
-                        size: ColumnSize.L,
-                        onSort: (columnIndex, ascending) =>
-                            _onWareneinsatzSortChanged(columnIndex, ascending),
-                      ),
-                      if (showMengeOhneBomColumn)
-                        DataColumn2(
-                          numeric: true,
-                          label: const Text(
-                            'Menge ohne BOM',
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
+                  ],
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: mainTableHeight,
+                  child: rows.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'Keine Daten fuer den ausgewaehlten Zeitraum.',
                           ),
-                          fixedWidth: 140,
-                          onSort: (columnIndex, ascending) =>
-                              _onWareneinsatzSortChanged(
-                                columnIndex,
-                                ascending,
-                              ),
-                        ),
-                      if (showBomMengeColumn)
-                        DataColumn2(
-                          numeric: true,
-                          label: const Text(
-                            'BOM-Menge',
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
+                        )
+                      : DataTable2(
+                          minWidth: showFinancialColumns ? 1450 : 1050,
+                          fixedTopRows: 1,
+                          headingRowHeight: 68,
+                          headingRowColor: WidgetStateProperty.resolveWith(
+                            (_) => Theme.of(
+                              context,
+                            ).colorScheme.surfaceContainerHighest,
                           ),
-                          fixedWidth: 120,
-                          onSort: (columnIndex, ascending) =>
-                              _onWareneinsatzSortChanged(
-                                columnIndex,
-                                ascending,
+                          columnSpacing: 14,
+                          horizontalMargin: 10,
+                          headingTextStyle: Theme.of(context)
+                              .textTheme
+                              .labelMedium
+                              ?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 12,
+                                height: 1.2,
                               ),
-                        ),
-                      if (showGesamtmengeColumn)
-                        DataColumn2(
-                          numeric: true,
-                          label: const Text(
-                            'Gesamtmenge',
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
-                          ),
-                          fixedWidth: 130,
-                          onSort: (columnIndex, ascending) =>
-                              _onWareneinsatzSortChanged(
-                                columnIndex,
-                                ascending,
+                          sortColumnIndex: effectiveSortColumnIndex,
+                          sortAscending: _tableSortAscending,
+                          columns: [
+                            DataColumn2(
+                              label: const Text(
+                                'Bezeichnung',
+                                maxLines: 2,
+                                softWrap: true,
+                                overflow: TextOverflow.visible,
                               ),
-                        ),
-                      if (showFinancialColumns) ...[
-                        DataColumn2(
-                          numeric: true,
-                          label: const Text(
-                            'EK netto\n(EUR)',
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
-                          ),
-                          fixedWidth: 130,
-                          onSort: (columnIndex, ascending) =>
-                              _onWareneinsatzSortChanged(
-                                columnIndex,
-                                ascending,
+                              fixedWidth: 160,
+                              onSort: (columnIndex, ascending) =>
+                                  _onWareneinsatzSortChanged(
+                                    columnIndex,
+                                    ascending,
+                                  ),
+                            ),
+                            DataColumn2(
+                              label: const Text(
+                                'Beschreibung',
+                                maxLines: 2,
+                                softWrap: true,
+                                overflow: TextOverflow.visible,
                               ),
-                        ),
-                        DataColumn2(
-                          numeric: true,
-                          label: const Text(
-                            'Σ EK netto\n(EUR)',
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
-                          ),
-                          fixedWidth: 145,
-                          onSort: (columnIndex, ascending) =>
-                              _onWareneinsatzSortChanged(
-                                columnIndex,
-                                ascending,
-                              ),
-                        ),
-                        DataColumn2(
-                          numeric: true,
-                          label: const Text(
-                            'Σ Verkauf netto\n(EUR)',
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
-                          ),
-                          fixedWidth: 165,
-                          onSort: (columnIndex, ascending) =>
-                              _onWareneinsatzSortChanged(
-                                columnIndex,
-                                ascending,
-                              ),
-                        ),
-                        DataColumn2(
-                          numeric: true,
-                          label: Text(
-                            _selectedMarginDisplay == _MarginDisplay.percent
-                                ? 'Marge % auf EK'
-                                : 'Marge EUR',
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
-                          ),
-                          fixedWidth: 130,
-                          onSort: (columnIndex, ascending) =>
-                              _onWareneinsatzSortChanged(
-                                columnIndex,
-                                ascending,
-                              ),
-                        ),
-                      ],
-                    ],
-                    rows: [
-                      for (final row in rows)
-                        DataRow(
-                          cells: [
-                            DataCell(Text(row.bezeichnung)),
-                            DataCell(
-                              Tooltip(
-                                message: row.beschreibung,
-                                child: Text(
-                                  _truncateBeschreibung(row.beschreibung),
-                                  overflow: TextOverflow.ellipsis,
-                                  maxLines: 1,
-                                ),
-                              ),
+                              size: ColumnSize.L,
+                              onSort: (columnIndex, ascending) =>
+                                  _onWareneinsatzSortChanged(
+                                    columnIndex,
+                                    ascending,
+                                  ),
                             ),
                             if (showMengeOhneBomColumn)
-                              DataCell(
-                                Text(
-                                  _formatQuantity(_displayMengeOhneBom(row)),
+                              DataColumn2(
+                                numeric: true,
+                                label: const Text(
+                                  'Menge ohne BOM',
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
                                 ),
+                                fixedWidth: 140,
+                                onSort: (columnIndex, ascending) =>
+                                    _onWareneinsatzSortChanged(
+                                      columnIndex,
+                                      ascending,
+                                    ),
                               ),
                             if (showBomMengeColumn)
-                              DataCell(
-                                Text(_formatQuantity(_displayBomMenge(row))),
+                              DataColumn2(
+                                numeric: true,
+                                label: const Text(
+                                  'BOM-Menge',
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
+                                ),
+                                fixedWidth: 120,
+                                onSort: (columnIndex, ascending) =>
+                                    _onWareneinsatzSortChanged(
+                                      columnIndex,
+                                      ascending,
+                                    ),
                               ),
                             if (showGesamtmengeColumn)
-                              DataCell(
-                                Text(_formatQuantity(row.totalQuantity)),
+                              DataColumn2(
+                                numeric: true,
+                                label: const Text(
+                                  'Gesamtmenge',
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
+                                ),
+                                fixedWidth: 130,
+                                onSort: (columnIndex, ascending) =>
+                                    _onWareneinsatzSortChanged(
+                                      columnIndex,
+                                      ascending,
+                                    ),
                               ),
                             if (showFinancialColumns) ...[
-                              DataCell(
-                                Text(_formatMoney(row.purchasePriceEur)),
+                              DataColumn2(
+                                numeric: true,
+                                label: const Text(
+                                  'EK netto\n(EUR)',
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
+                                ),
+                                fixedWidth: 130,
+                                onSort: (columnIndex, ascending) =>
+                                    _onWareneinsatzSortChanged(
+                                      columnIndex,
+                                      ascending,
+                                    ),
                               ),
-                              DataCell(Text(_formatMoney(row.soldValueEur))),
-                              DataCell(Text(_formatMoney(row.soldNetValueEur))),
-                              DataCell(
-                                Text(
+                              DataColumn2(
+                                numeric: true,
+                                label: const Text(
+                                  'Σ EK netto\n(EUR)',
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
+                                ),
+                                fixedWidth: 145,
+                                onSort: (columnIndex, ascending) =>
+                                    _onWareneinsatzSortChanged(
+                                      columnIndex,
+                                      ascending,
+                                    ),
+                              ),
+                              DataColumn2(
+                                numeric: true,
+                                label: const Text(
+                                  'Σ Verkauf netto\n(EUR)',
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
+                                ),
+                                fixedWidth: 165,
+                                onSort: (columnIndex, ascending) =>
+                                    _onWareneinsatzSortChanged(
+                                      columnIndex,
+                                      ascending,
+                                    ),
+                              ),
+                              DataColumn2(
+                                numeric: true,
+                                label: Text(
                                   _selectedMarginDisplay ==
                                           _MarginDisplay.percent
-                                      ? _formatPercent(row.soldMarginPercent)
-                                      : _formatMoney(row.soldMarginEur),
+                                      ? 'Marge % auf EK'
+                                      : 'Marge EUR',
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
                                 ),
+                                fixedWidth: 130,
+                                onSort: (columnIndex, ascending) =>
+                                    _onWareneinsatzSortChanged(
+                                      columnIndex,
+                                      ascending,
+                                    ),
                               ),
                             ],
                           ],
+                          rows: [
+                            for (final row in rows)
+                              DataRow(
+                                cells: [
+                                  DataCell(Text(row.bezeichnung)),
+                                  DataCell(
+                                    Tooltip(
+                                      message: row.beschreibung,
+                                      child: Text(
+                                        _truncateBeschreibung(row.beschreibung),
+                                        overflow: TextOverflow.ellipsis,
+                                        maxLines: 1,
+                                      ),
+                                    ),
+                                  ),
+                                  if (showMengeOhneBomColumn)
+                                    DataCell(
+                                      Text(
+                                        _formatQuantity(
+                                          _displayMengeOhneBom(row),
+                                        ),
+                                      ),
+                                    ),
+                                  if (showBomMengeColumn)
+                                    DataCell(
+                                      Text(
+                                        _formatQuantity(_displayBomMenge(row)),
+                                      ),
+                                    ),
+                                  if (showGesamtmengeColumn)
+                                    DataCell(
+                                      Text(_formatQuantity(row.totalQuantity)),
+                                    ),
+                                  if (showFinancialColumns) ...[
+                                    DataCell(
+                                      Text(_formatMoney(row.purchasePriceEur)),
+                                    ),
+                                    DataCell(
+                                      Text(_formatMoney(row.soldValueEur)),
+                                    ),
+                                    DataCell(
+                                      Text(_formatMoney(row.soldNetValueEur)),
+                                    ),
+                                    DataCell(
+                                      Text(
+                                        _selectedMarginDisplay ==
+                                                _MarginDisplay.percent
+                                            ? _formatPercent(
+                                                row.soldMarginPercent,
+                                              )
+                                            : _formatMoney(row.soldMarginEur),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                          ],
                         ),
-                    ],
-                  ),
+                ),
+              ],
+            ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -2826,18 +3733,20 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
   Widget _chartYearFilterButton(List<String> values) {
     final hasSelection = _selectedChartYearKeys.isNotEmpty;
     final allSelected =
-      hasSelection &&
-      values.isNotEmpty &&
-      _selectedChartYearKeys.length == values.length &&
-      _selectedChartYearKeys.containsAll(values);
+        hasSelection &&
+        values.isNotEmpty &&
+        _selectedChartYearKeys.length == values.length &&
+        _selectedChartYearKeys.containsAll(values);
     final label = hasSelection
-      ? (allSelected
-          ? 'Jahre (alle)'
-          : 'Jahre (${_selectedChartYearKeys.length})')
-      : 'Jahre (alle)';
+        ? (allSelected
+              ? 'Jahre (alle)'
+              : 'Jahre (${_selectedChartYearKeys.length})')
+        : 'Jahre (alle)';
 
     return OutlinedButton.icon(
-      onPressed: values.isEmpty ? null : () => _showChartYearFilterDialog(values),
+      onPressed: values.isEmpty
+          ? null
+          : () => _showChartYearFilterDialog(values),
       icon: const Icon(Icons.calendar_today_outlined),
       label: Text(label),
     );
@@ -3211,9 +4120,8 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
 
     return allQuarterKeys
         .where(
-          (quarterKey) => yearKeys.any(
-            (yearKey) => quarterKey.startsWith('$yearKey-'),
-          ),
+          (quarterKey) =>
+              yearKeys.any((yearKey) => quarterKey.startsWith('$yearKey-')),
         )
         .toList(growable: false);
   }
@@ -4140,6 +5048,9 @@ class _NetValueYearMonthTableData {
     required this.rowLabels,
     required this.columnLabels,
     required this.valuesByRow,
+    required this.quantityValuesByRow,
+    required this.quantityColumnTotals,
+    required this.quantityGrandTotal,
     required this.columnTotals,
     required this.grandTotal,
   });
@@ -4148,6 +5059,9 @@ class _NetValueYearMonthTableData {
   final List<String> rowLabels;
   final List<String> columnLabels;
   final Map<String, List<double>> valuesByRow;
+  final Map<String, List<double>> quantityValuesByRow;
+  final List<double> quantityColumnTotals;
+  final double quantityGrandTotal;
   final List<double> columnTotals;
   final double grandTotal;
 }
@@ -4162,6 +5076,40 @@ class _CountryShareBucket {
   final String countryLabel;
   final double valueEur;
   final double share;
+}
+
+class _BambooArticleInfo {
+  const _BambooArticleInfo({
+    required this.spineRange,
+    required this.shaftsPerUnit,
+  });
+
+  final String spineRange;
+  final int shaftsPerUnit;
+}
+
+class _BambooTopDemandRow {
+  const _BambooTopDemandRow({
+    required this.periodLabel,
+    required this.topSpineLabel,
+    required this.soldShafts,
+  });
+
+  final String periodLabel;
+  final String topSpineLabel;
+  final double soldShafts;
+}
+
+class _BambooOverallTopRow {
+  const _BambooOverallTopRow({
+    required this.rank,
+    required this.spineRange,
+    required this.soldShafts,
+  });
+
+  final int rank;
+  final String spineRange;
+  final double soldShafts;
 }
 
 class _ChartFilterContext {

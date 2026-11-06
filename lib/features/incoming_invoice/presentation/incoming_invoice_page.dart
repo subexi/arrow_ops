@@ -1,9 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:data_table_2/data_table_2.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -18,11 +21,22 @@ class IncomingInvoicePage extends StatefulWidget {
   State<IncomingInvoicePage> createState() => _IncomingInvoicePageState();
 }
 
-class _IncomingInvoicePageState extends State<IncomingInvoicePage> {
+class _IncomingInvoicePageState extends State<IncomingInvoicePage>
+    with WidgetsBindingObserver {
+  static const int _slowLoadThresholdMs = 300;
+  static const Duration _resizeSettleDelay = Duration(milliseconds: 280);
+  static const bool _resizePerfLoggingEnabled = bool.fromEnvironment(
+    'ARROW_OPS_RESIZE_PERF_LOGGING',
+    defaultValue: false,
+  );
+  static const double _resizeAvgFrameWarnMs = 16.0;
+  static const double _resizeMaxFrameWarnMs = 33.0;
+  static const int _resizeDataRowBuildWarnCount = 0;
   final _repository = const IncomingInvoiceRepository();
   final _searchController = TextEditingController();
   late final ScrollController _tableVerticalScrollController;
   late final ScrollController _tableHorizontalScrollController;
+  final Stopwatch _resizeStopwatch = Stopwatch();
 
   List<IncomingInvoiceRow> _rows = const [];
   IncomingInvoiceOptions _options = const IncomingInvoiceOptions(
@@ -39,33 +53,148 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage> {
   int? _selectedId;
   int? _sortColumnIndex = 0;
   bool _sortAscending = false;
+  List<IncomingInvoiceRow> _visibleRows = const [];
+  List<DataRow> _visibleDataRows = const [];
+  Timer? _resizeSettleTimer;
+  bool _resizeTrackingActive = false;
+  int _resizeMetricEvents = 0;
+  int _resizeFrameEvents = 0;
+  int _resizeDataRowBuildCount = 0;
+  int _resizeDataRowBuildCountAtStart = 0;
+  Duration _resizeTotalFrameDuration = Duration.zero;
+  Duration _resizeMaxFrameDuration = Duration.zero;
 
   @override
   void initState() {
     super.initState();
     _tableVerticalScrollController = ScrollController();
     _tableHorizontalScrollController = ScrollController();
+    if (_resizePerfLoggingEnabled && kDebugMode) {
+      WidgetsBinding.instance.addObserver(this);
+      WidgetsBinding.instance.addTimingsCallback(_onFrameTimings);
+    }
     _loadData();
   }
 
   @override
   void dispose() {
+    if (_resizePerfLoggingEnabled && kDebugMode) {
+      WidgetsBinding.instance.removeObserver(this);
+      WidgetsBinding.instance.removeTimingsCallback(_onFrameTimings);
+    }
+    _resizeSettleTimer?.cancel();
     _searchController.dispose();
     _tableVerticalScrollController.dispose();
     _tableHorizontalScrollController.dispose();
     super.dispose();
   }
 
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    if (!_resizePerfLoggingEnabled || !kDebugMode) {
+      return;
+    }
+
+    if (!_resizeTrackingActive) {
+      _resizeTrackingActive = true;
+      _resizeMetricEvents = 0;
+      _resizeFrameEvents = 0;
+      _resizeTotalFrameDuration = Duration.zero;
+      _resizeMaxFrameDuration = Duration.zero;
+      _resizeDataRowBuildCountAtStart = _resizeDataRowBuildCount;
+      _resizeStopwatch
+        ..reset()
+        ..start();
+    }
+
+    _resizeMetricEvents += 1;
+    _resizeSettleTimer?.cancel();
+    _resizeSettleTimer = Timer(_resizeSettleDelay, _finishResizeTracking);
+  }
+
+  void _onFrameTimings(List<ui.FrameTiming> timings) {
+    if (!_resizeTrackingActive) {
+      return;
+    }
+
+    for (final timing in timings) {
+      final frameDuration = timing.totalSpan;
+      _resizeFrameEvents += 1;
+      _resizeTotalFrameDuration += frameDuration;
+      if (frameDuration > _resizeMaxFrameDuration) {
+        _resizeMaxFrameDuration = frameDuration;
+      }
+    }
+  }
+
+  void _finishResizeTracking() {
+    if (!_resizePerfLoggingEnabled || !_resizeTrackingActive) {
+      return;
+    }
+
+    _resizeStopwatch.stop();
+    final elapsedMs = _resizeStopwatch.elapsedMilliseconds;
+    final frameCount = _resizeFrameEvents;
+    final avgFrameMs = frameCount == 0
+        ? 0.0
+        : _resizeTotalFrameDuration.inMicroseconds / frameCount / 1000.0;
+    final maxFrameMs = _resizeMaxFrameDuration.inMicroseconds / 1000.0;
+    final dataRowBuildsDuringResize =
+        _resizeDataRowBuildCount - _resizeDataRowBuildCountAtStart;
+    final avgFrameWarning = avgFrameMs > _resizeAvgFrameWarnMs;
+    final maxFrameWarning = maxFrameMs > _resizeMaxFrameWarnMs;
+    final dataRowBuildWarning =
+        dataRowBuildsDuringResize > _resizeDataRowBuildWarnCount;
+    final hasWarning =
+        avgFrameWarning || maxFrameWarning || dataRowBuildWarning;
+    final marker = hasWarning ? '⚠️ SLOW-RESIZE' : '⏱️';
+    final warnings = <String>[
+      if (avgFrameWarning)
+        'avgFrame>${_resizeAvgFrameWarnMs.toStringAsFixed(0)}ms',
+      if (maxFrameWarning)
+        'maxFrame>${_resizeMaxFrameWarnMs.toStringAsFixed(0)}ms',
+      if (dataRowBuildWarning)
+        'dataRowBuilds>${_resizeDataRowBuildWarnCount.toString()}',
+    ];
+    final warningSuffix = warnings.isEmpty
+        ? 'warnings=none'
+        : 'warnings=${warnings.join('|')}';
+
+    debugPrint(
+      '$marker Fenster-Resize Performance: '
+      'duration=$elapsedMs ms, '
+      'metrics=$_resizeMetricEvents, '
+      'frames=$frameCount, '
+      'avgFrame=${avgFrameMs.toStringAsFixed(2)} ms, '
+      'maxFrame=${maxFrameMs.toStringAsFixed(2)} ms, '
+      'dataRowBuilds=$dataRowBuildsDuringResize, '
+      '$warningSuffix',
+    );
+
+    _resizeTrackingActive = false;
+  }
+
   Future<void> _loadData() async {
+    final loadStopwatch = Stopwatch()..start();
+    var dbLoadDurationMs = 0;
+    var stateUpdateDurationMs = 0;
+    var uiRenderDurationMs = 0;
+
     setState(() {
       _loading = true;
       _loadError = null;
     });
+
     try {
+      final dbLoadStartMs = loadStopwatch.elapsedMilliseconds;
       final rows = await _repository.getAll();
+      dbLoadDurationMs = loadStopwatch.elapsedMilliseconds - dbLoadStartMs;
       if (!mounted) {
+        loadStopwatch.stop();
         return;
       }
+      final uiUpdateStartMs = loadStopwatch.elapsedMilliseconds;
       setState(() {
         _rows = rows;
         _options = _buildOptionsFromRows(rows);
@@ -73,16 +202,60 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage> {
             !_rows.any((row) => row.riId == _selectedId)) {
           _selectedId = _rows.isEmpty ? null : _rows.first.riId;
         }
+        _visibleRows = _computeVisibleRows();
+        _visibleDataRows = _buildDataRows(_visibleRows);
         _loading = false;
       });
+      stateUpdateDurationMs =
+          loadStopwatch.elapsedMilliseconds - uiUpdateStartMs;
+      await WidgetsBinding.instance.endOfFrame;
+      uiRenderDurationMs =
+          loadStopwatch.elapsedMilliseconds -
+          uiUpdateStartMs -
+          stateUpdateDurationMs;
+      loadStopwatch.stop();
+      final totalDurationMs = loadStopwatch.elapsedMilliseconds;
+      final isSlowLoad = totalDurationMs >= _slowLoadThresholdMs;
+      final marker = isSlowLoad ? '⚠️ SLOW' : '⏱️';
+      debugPrint(
+        '$marker Rechnungseingang laden: '
+        'rows=${rows.length}, '
+        'db=$dbLoadDurationMs ms, '
+        'setState=$stateUpdateDurationMs ms, '
+        'render=${uiRenderDurationMs < 0 ? 0 : uiRenderDurationMs} ms, '
+        'total=$totalDurationMs ms, '
+        'threshold=$_slowLoadThresholdMs ms',
+      );
     } catch (error) {
       if (!mounted) {
+        loadStopwatch.stop();
         return;
       }
+      final uiUpdateStartMs = loadStopwatch.elapsedMilliseconds;
       setState(() {
         _loadError = 'Rechnungseingänge konnten nicht geladen werden: $error';
         _loading = false;
       });
+      stateUpdateDurationMs =
+          loadStopwatch.elapsedMilliseconds - uiUpdateStartMs;
+      await WidgetsBinding.instance.endOfFrame;
+      uiRenderDurationMs =
+          loadStopwatch.elapsedMilliseconds -
+          uiUpdateStartMs -
+          stateUpdateDurationMs;
+      loadStopwatch.stop();
+      final totalDurationMs = loadStopwatch.elapsedMilliseconds;
+      final isSlowLoad = totalDurationMs >= _slowLoadThresholdMs;
+      final marker = isSlowLoad ? '⚠️ SLOW' : '⏱️';
+      debugPrint(
+        '$marker Rechnungseingang laden fehlgeschlagen: '
+        'db=$dbLoadDurationMs ms, '
+        'setState=$stateUpdateDurationMs ms, '
+        'render=${uiRenderDurationMs < 0 ? 0 : uiRenderDurationMs} ms, '
+        'total=$totalDurationMs ms, '
+        'threshold=$_slowLoadThresholdMs ms, '
+        'error=$error',
+      );
     }
   }
 
@@ -138,6 +311,7 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage> {
     if (selected == null) {
       return;
     }
+    final editDialogStopwatch = Stopwatch()..start();
     final edited = await showDialog<IncomingInvoiceRow>(
       context: context,
       builder: (_) => IncomingInvoiceFormDialog(
@@ -149,6 +323,17 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage> {
         kat2Options: _options.kat2Values,
         countryOptions: _options.countries,
       ),
+    );
+    editDialogStopwatch.stop();
+    final editDialogDurationMs = editDialogStopwatch.elapsedMilliseconds;
+    final editDialogMarker = editDialogDurationMs >= _slowLoadThresholdMs
+        ? '⚠️ SLOW'
+        : '⏱️';
+    debugPrint(
+      '$editDialogMarker Rechnungseingang bearbeiten Dialog: '
+      '${edited == null ? 'abgebrochen' : 'gespeichert'} '
+      'in $editDialogDurationMs ms '
+      '(threshold=$_slowLoadThresholdMs ms)',
     );
     if (edited == null) {
       return;
@@ -183,6 +368,8 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage> {
       _rows = nextRows;
       _selectedId = row.riId;
       _options = _buildOptionsFromRows(nextRows);
+      _visibleRows = _computeVisibleRows();
+      _visibleDataRows = _buildDataRows(_visibleRows);
     });
   }
 
@@ -199,6 +386,8 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage> {
         _selectedId = nextRows.isEmpty ? null : nextRows.first.riId;
       }
       _options = _buildOptionsFromRows(nextRows);
+      _visibleRows = _computeVisibleRows();
+      _visibleDataRows = _buildDataRows(_visibleRows);
     });
   }
 
@@ -211,6 +400,8 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage> {
       _rows = nextRows;
       _selectedId = importedRows.last.riId;
       _options = _buildOptionsFromRows(nextRows);
+      _visibleRows = _computeVisibleRows();
+      _visibleDataRows = _buildDataRows(_visibleRows);
     });
   }
 
@@ -251,6 +442,8 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage> {
     setState(() {
       _searchQuery = value;
       _searchRegexError = regexError;
+      _visibleRows = _computeVisibleRows();
+      _visibleDataRows = _buildDataRows(_visibleRows);
     });
   }
 
@@ -292,7 +485,7 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage> {
     }
   }
 
-  List<IncomingInvoiceRow> get _visibleRows {
+  List<IncomingInvoiceRow> _computeVisibleRows() {
     final query = _searchQuery.trim();
     if (query.isNotEmpty && _searchRegexError != null) {
       return const [];
@@ -363,6 +556,8 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage> {
     setState(() {
       _sortColumnIndex = columnIndex;
       _sortAscending = ascending;
+      _visibleRows = _computeVisibleRows();
+      _visibleDataRows = _buildDataRows(_visibleRows);
     });
   }
 
@@ -807,6 +1002,40 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage> {
     );
   }
 
+  void _selectRow(int rowId) {
+    if (_selectedId == rowId) {
+      return;
+    }
+    setState(() {
+      _selectedId = rowId;
+      _visibleDataRows = _buildDataRows(_visibleRows);
+    });
+  }
+
+  List<DataRow> _buildDataRows(List<IncomingInvoiceRow> rows) {
+    _resizeDataRowBuildCount += 1;
+    return rows
+        .map(
+          (row) => DataRow(
+            selected: row.riId == _selectedId,
+            onSelectChanged: (_) => _selectRow(row.riId),
+            cells: [
+              _textCell(row, row.riDate),
+              _textCell(row, row.riName),
+              _textCell(row, row.riUsage),
+              _textCell(row, row.riKat1),
+              _textCell(row, row.riKat2),
+              _textCell(row, row.riCountry),
+              _moneyCell(row, row.riGross),
+              _moneyCell(row, row.riVatRate),
+              _moneyCell(row, row.riNet),
+              _moneyCell(row, row.riVat),
+            ],
+          ),
+        )
+        .toList(growable: false);
+  }
+
   DataCell _textCell(IncomingInvoiceRow row, String value) => DataCell(
     Tooltip(
       message: value.isEmpty ? '-' : value,
@@ -817,9 +1046,9 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage> {
         overflow: TextOverflow.fade,
       ),
     ),
-    onTap: () => setState(() => _selectedId = row.riId),
+    onTap: () => _selectRow(row.riId),
     onDoubleTap: () {
-      setState(() => _selectedId = row.riId);
+      _selectRow(row.riId);
       _editSelectedRow();
     },
   );
@@ -832,6 +1061,7 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage> {
   @override
   Widget build(BuildContext context) {
     final visibleRows = _visibleRows;
+    final visibleDataRows = _visibleDataRows;
     final hasSearch = _searchQuery.trim().isNotEmpty;
 
     return Scaffold(
@@ -906,7 +1136,12 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage> {
                         tooltip: 'Suche löschen',
                         onPressed: () {
                           _searchController.clear();
-                          setState(() => _searchQuery = '');
+                          setState(() {
+                            _searchQuery = '';
+                            _searchRegexError = null;
+                            _visibleRows = _computeVisibleRows();
+                            _visibleDataRows = _buildDataRows(_visibleRows);
+                          });
                         },
                         icon: const Icon(Icons.clear),
                       )
@@ -977,28 +1212,7 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage> {
                             _column('Netto', 8),
                             _column('MwSt', 9),
                           ],
-                          rows: visibleRows
-                              .map(
-                                (row) => DataRow(
-                                  selected: row.riId == _selectedId,
-                                  onSelectChanged: (_) {
-                                    setState(() => _selectedId = row.riId);
-                                  },
-                                  cells: [
-                                    _textCell(row, row.riDate),
-                                    _textCell(row, row.riName),
-                                    _textCell(row, row.riUsage),
-                                    _textCell(row, row.riKat1),
-                                    _textCell(row, row.riKat2),
-                                    _textCell(row, row.riCountry),
-                                    _moneyCell(row, row.riGross),
-                                    _moneyCell(row, row.riVatRate),
-                                    _moneyCell(row, row.riNet),
-                                    _moneyCell(row, row.riVat),
-                                  ],
-                                ),
-                              )
-                              .toList(growable: false),
+                          rows: visibleDataRows,
                         ),
                       ),
                     ),

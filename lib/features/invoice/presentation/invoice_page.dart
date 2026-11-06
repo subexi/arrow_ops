@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../customer/data/customer_repository.dart';
 import '../../customer/domain/customer.dart';
+import '../../customer/domain/country_tld.dart';
 import '../../order/data/order_repository.dart';
 import '../../order/domain/invoice_models.dart';
 import '../../order/domain/order_models.dart';
@@ -56,6 +57,7 @@ class _InvoicePageState extends State<InvoicePage> {
   List<OrderRow> _orders = [];
   Map<String, Customer> _customerById = {};
   List<Customer> _customers = [];
+  Map<String, String> _countryNamesByCode = const {};
   String? _selectedOrderId;
   InvoiceDocumentData? _preview;
   InvoiceDocumentKind _selectedDocumentKind = InvoiceDocumentKind.invoice;
@@ -140,13 +142,16 @@ class _InvoicePageState extends State<InvoicePage> {
       final results = await Future.wait<dynamic>([
         _orderRepository.getOrders(),
         _customerRepository.getAll(),
+        _customerRepository.getAllCountries(),
       ]);
       final orders = results[0] as List<OrderRow>;
       final customers = results[1] as List<Customer>;
+      final countries = results[2] as List<CountryTld>;
       final customerById = <String, Customer>{
         for (final customer in customers)
           _normalizeIdToken(customer.cId): customer,
       };
+      final countryNamesByCode = _buildCountryNamesByCode(countries);
       if (!mounted) {
         return;
       }
@@ -156,6 +161,7 @@ class _InvoicePageState extends State<InvoicePage> {
         _orders = orders;
         _customers = customers;
         _customerById = customerById;
+        _countryNamesByCode = countryNamesByCode;
         if (_selectedOrderId == null && orders.isNotEmpty) {
           _selectedOrderId = orders.first.oId;
         }
@@ -303,13 +309,16 @@ class _InvoicePageState extends State<InvoicePage> {
       final results = await Future.wait<dynamic>([
         _orderRepository.getOrders(),
         _customerRepository.getAll(),
+        _customerRepository.getAllCountries(),
       ]);
       final orders = results[0] as List<OrderRow>;
       final customers = results[1] as List<Customer>;
+      final countries = results[2] as List<CountryTld>;
       final customerById = <String, Customer>{
         for (final customer in customers)
           _normalizeIdToken(customer.cId): customer,
       };
+      final countryNamesByCode = _buildCountryNamesByCode(countries);
 
       if (!mounted) {
         return;
@@ -320,6 +329,7 @@ class _InvoicePageState extends State<InvoicePage> {
         _orders = orders;
         _customers = customers;
         _customerById = customerById;
+        _countryNamesByCode = countryNamesByCode;
         final selected = _selectedOrderId;
         if (selected == null || !orders.any((order) => order.oId == selected)) {
           _selectedOrderId = orders.isEmpty ? null : orders.first.oId;
@@ -961,6 +971,9 @@ class _InvoicePageState extends State<InvoicePage> {
                     }
                     setState(() {
                       _selectedDocumentKind = selected;
+                      if (selected == InvoiceDocumentKind.packingList) {
+                        _invoiceNoteController.clear();
+                      }
                     });
                     await _buildPreview(documentKind: selected);
                   },
@@ -1075,10 +1088,10 @@ class _InvoicePageState extends State<InvoicePage> {
               controller: _invoiceNoteController,
               minLines: 3,
               maxLines: 6,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Lieferhinweis',
                 hintText: 'Optionaler Lieferhinweis',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 10),
@@ -1278,6 +1291,29 @@ class _InvoicePageState extends State<InvoicePage> {
                     'Warengewicht',
                     _weight(preview.totals.totalWeightInGram),
                   ),
+                  if (preview.documentKind ==
+                      InvoiceDocumentKind.packingList) ...[
+                    const Divider(height: 24),
+                    Text(
+                      'Lieferadresse',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          color: Theme.of(context).dividerColor,
+                        ),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: SelectableText(
+                        _partyAddressBlock(preview.delivery),
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                  ],
                   if (preview.documentKind == InvoiceDocumentKind.invoice) ...[
                     const Divider(height: 24),
                     Text(
@@ -1347,6 +1383,113 @@ class _InvoicePageState extends State<InvoicePage> {
       parts.add(party.name.trim());
     }
     return parts.isEmpty ? '-' : parts.join(' | ');
+  }
+
+  String _partyAddressBlock(InvoicePartyData party) {
+    String normalize(String value) {
+      final trimmed = value.trim();
+      if (trimmed.isEmpty || trimmed == '-') {
+        return '';
+      }
+      return trimmed;
+    }
+
+    final company = normalize(party.company);
+    final name = normalize(party.name);
+    final lastName = normalize(party.lastName);
+    final street = normalize(party.street);
+    final houseNumber = normalize(party.houseNumber);
+    final postalCode = normalize(party.postalCode);
+    final city = normalize(party.city);
+    final state = normalize(party.state);
+    final country = _expandedCountryName(normalize(party.countryCode));
+
+    final lines = <String>[];
+    if (company.isNotEmpty) {
+      lines.add(company);
+    }
+    final normalizedNameLower = name.toLowerCase();
+    final normalizedLastNameLower = lastName.toLowerCase();
+    final hasLastNameInName =
+        lastName.isNotEmpty &&
+        normalizedNameLower.contains(normalizedLastNameLower);
+    final nameStartsWithLastName =
+        lastName.isNotEmpty &&
+        normalizedNameLower.startsWith('$normalizedLastNameLower ');
+    final fullName = switch ((
+      name.isNotEmpty,
+      lastName.isNotEmpty,
+      nameStartsWithLastName,
+      hasLastNameInName,
+    )) {
+      (false, true, _, _) => lastName,
+      (true, true, true, _) => () {
+        final firstName = name.substring(lastName.length).trim();
+        if (firstName.isEmpty) {
+          return lastName;
+        }
+        return '$firstName $lastName';
+      }(),
+      (true, true, _, true) => name,
+      (true, true, _, false) => '$name $lastName',
+      (true, false, _, _) => name,
+      _ => '',
+    };
+    if (fullName.isNotEmpty && fullName != company) {
+      lines.add(fullName);
+    }
+
+    final streetLine = [
+      street,
+      houseNumber,
+    ].where((part) => part.isNotEmpty).join(' ');
+    if (streetLine.isNotEmpty) {
+      lines.add(streetLine);
+    }
+
+    final cityLine = [
+      postalCode,
+      city,
+    ].where((part) => part.isNotEmpty).join(' ');
+    if (cityLine.isNotEmpty) {
+      lines.add(cityLine);
+    }
+    if (state.isNotEmpty) {
+      lines.add(state);
+    }
+    if (country.isNotEmpty) {
+      lines.add(country);
+    }
+
+    if (lines.isEmpty) {
+      return '-';
+    }
+    return lines.join('\n');
+  }
+
+  Map<String, String> _buildCountryNamesByCode(List<CountryTld> countries) {
+    final namesByCode = <String, String>{};
+    for (final country in countries) {
+      final code = country.coTld.trim().toUpperCase();
+      final name = country.coName.trim();
+      if (code.isEmpty || code == '-' || name.isEmpty || name == '-') {
+        continue;
+      }
+      namesByCode[code] = name;
+    }
+    return namesByCode;
+  }
+
+  String _expandedCountryName(String value) {
+    if (value.isEmpty) {
+      return value;
+    }
+    final normalizedCode = value.trim().toUpperCase();
+    final mapped = _countryNamesByCode[normalizedCode];
+    if (mapped == null || mapped.isEmpty) {
+      return value;
+    }
+    return mapped;
   }
 
   String _money(double value, String currency) {
