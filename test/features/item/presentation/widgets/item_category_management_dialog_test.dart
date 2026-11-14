@@ -1,7 +1,7 @@
 import 'package:arrow_ops/features/item/data/item_repository.dart';
 import 'package:arrow_ops/features/item/domain/item_models.dart';
 import 'package:arrow_ops/features/item/presentation/widgets/item_category_management_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeItemRepository extends ItemRepository {

@@ -1,9 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -75,6 +74,11 @@ class CustomerPage extends StatefulWidget {
 }
 
 class _CustomerPageState extends State<CustomerPage> {
+  static const bool _perfLoggingEnabled = bool.fromEnvironment(
+    'ARROW_OPS_CUSTOMER_PERF_LOGGING',
+    defaultValue: false,
+  );
+
   late final CustomerRepository _repository;
   late final OrderRepository _orderRepository;
 
@@ -407,8 +411,6 @@ class _CustomerPageState extends State<CustomerPage> {
       ],
     );
   }
-
-  bool get _perfLoggingEnabled => kDebugMode && Platform.isMacOS;
 
   String _nextPerfTraceTag(String scope) {
     _perfOpCounter += 1;

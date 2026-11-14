@@ -209,6 +209,82 @@ void main() {
     );
   });
 
+  group('InvoicePdfService.debugBuildLineDescription', () {
+    const service = InvoicePdfService();
+
+    test('prepends HTS-Code line for German documents when enabled', () {
+      const line = InvoiceLineData(
+        position: 1,
+        articleId: 100,
+        articleLabel: 'A-100',
+        description: 'Artikelbeschreibung',
+        quantity: 1,
+        unitPrice: 10,
+        discountPercent: 0,
+        lineTotal: 10,
+        weightInGram: 50,
+        hts: '8471.80.00',
+      );
+
+      final text = service.debugBuildLineDescription(
+        line: line,
+        useGerman: true,
+        isPackingList: false,
+        includeHtsCodeInDescription: true,
+      );
+
+      expect(text, equals('HTS-Code: 8471.80.00\nArtikelbeschreibung'));
+    });
+
+    test('prepends HTS Code line for English documents when enabled', () {
+      const line = InvoiceLineData(
+        position: 1,
+        articleId: 100,
+        articleLabel: 'A-100',
+        description: 'Item description',
+        quantity: 1,
+        unitPrice: 10,
+        discountPercent: 0,
+        lineTotal: 10,
+        weightInGram: 50,
+        hts: '8471.80.00',
+      );
+
+      final text = service.debugBuildLineDescription(
+        line: line,
+        useGerman: false,
+        isPackingList: false,
+        includeHtsCodeInDescription: true,
+      );
+
+      expect(text, equals('HTS Code: 8471.80.00\nItem description'));
+    });
+
+    test('keeps original description when HTS option is disabled', () {
+      const line = InvoiceLineData(
+        position: 1,
+        articleId: 100,
+        articleLabel: 'A-100',
+        description: 'Item description',
+        quantity: 1,
+        unitPrice: 10,
+        discountPercent: 0,
+        lineTotal: 10,
+        weightInGram: 50,
+        hts: '8471.80.00',
+      );
+
+      final text = service.debugBuildLineDescription(
+        line: line,
+        useGerman: false,
+        isPackingList: false,
+        includeHtsCodeInDescription: false,
+      );
+
+      expect(text, equals('Item description'));
+    });
+  });
+
   group('InvoicePdfService.debugBuildInvoiceHeadlineLabel', () {
     const service = InvoicePdfService();
 

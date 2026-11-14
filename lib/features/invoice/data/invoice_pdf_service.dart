@@ -36,7 +36,10 @@ class InvoicePdfService {
   static const String _giroIban = 'DE47 6025 0010 1000 835 126';
   static const String _paypalRecipient = 'sales@arrow-fix.com';
 
-  Future<List<int>> generatePdfBytes(InvoiceDocumentData data) async {
+  Future<List<int>> generatePdfBytes(
+    InvoiceDocumentData data, {
+    bool includeHtsCodeInDescription = false,
+  }) async {
     final document = pw.Document();
     // Prefer NotoSans (better Unicode coverage) if available, then Roboto, then built-ins
     pw.Font? embeddedBaseFont;
@@ -79,7 +82,11 @@ class InvoicePdfService {
           pw.SizedBox(height: 2),
           _buildIntroSection(data, useGerman),
           pw.SizedBox(height: 8),
-          _buildLinesTable(data, useGerman),
+          _buildLinesTable(
+            data,
+            useGerman,
+            includeHtsCodeInDescription: includeHtsCodeInDescription,
+          ),
           if (!isPackingList) ...[
             pw.SizedBox(height: 10),
             _buildTotalsSection(data, useGerman),
@@ -120,7 +127,10 @@ class InvoicePdfService {
     final rawDeliveryName = data.delivery.name.trim();
     // buyer last name is available via parameter when needed; no local var.
 
-    final deliveryNameTokens = rawDeliveryName.split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+    final deliveryNameTokens = rawDeliveryName
+        .split(RegExp(r'\s+'))
+        .where((s) => s.isNotEmpty)
+        .toList();
     if (deliveryNameTokens.length > 1) {
       // If delivery.name looks like a full name (multiple tokens), prefer it.
       endCustomerRaw = rawDeliveryName;
@@ -131,7 +141,10 @@ class InvoicePdfService {
     }
 
     final endCustomerLastNameToken = deliveryDifferent
-        ? _normalizedEndCustomerLastNameToken(endCustomerRaw, data.buyer.lastName)
+        ? _normalizedEndCustomerLastNameToken(
+            endCustomerRaw,
+            data.buyer.lastName,
+          )
         : null;
 
     if (isPackingList) {
@@ -140,7 +153,9 @@ class InvoicePdfService {
           '${numberToken}_${customerLastNameToken}_${endCustomerLastNameToken}_pl.pdf',
         );
       }
-      return _finalizePdfFileName('${numberToken}_${customerLastNameToken}_pl.pdf');
+      return _finalizePdfFileName(
+        '${numberToken}_${customerLastNameToken}_pl.pdf',
+      );
     }
 
     final suffix = 'in';
@@ -150,10 +165,15 @@ class InvoicePdfService {
       );
     }
 
-    return _finalizePdfFileName('${numberToken}_${customerLastNameToken}_$suffix.pdf');
+    return _finalizePdfFileName(
+      '${numberToken}_${customerLastNameToken}_$suffix.pdf',
+    );
   }
 
-  String _normalizedEndCustomerLastNameToken(String rawDeliveryName, [String? buyerLastName]) {
+  String _normalizedEndCustomerLastNameToken(
+    String rawDeliveryName, [
+    String? buyerLastName,
+  ]) {
     // "Surname, Firstname" format: everything before the first comma is the surname.
     if (rawDeliveryName.contains(',')) {
       final surnameRaw = rawDeliveryName.split(',').first.trim();
@@ -183,7 +203,8 @@ class InvoicePdfService {
     }
 
     // "WEINFURTER Peter" style: first token is ALL-CAPS, rest contain lowercase → first is surname.
-    final firstAllUpper = parts.first.toUpperCase() == parts.first &&
+    final firstAllUpper =
+        parts.first.toUpperCase() == parts.first &&
         parts.first.contains(RegExp(r'[A-Z]'));
     final restHasLower = parts.skip(1).any((p) => p != p.toUpperCase());
     if (firstAllUpper && restHasLower) {
@@ -214,9 +235,13 @@ class InvoicePdfService {
       surname = trimmed.substring(0, commaIndex).trim();
       firstname = trimmed.substring(commaIndex + 1).trim();
     } else {
-      final tokens = trimmed.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+      final tokens = trimmed
+          .split(RegExp(r'\s+'))
+          .where((t) => t.isNotEmpty)
+          .toList();
       if (tokens.length == 1) return tokens.first.toUpperCase();
-      final firstAllUpper = tokens.first.toUpperCase() == tokens.first &&
+      final firstAllUpper =
+          tokens.first.toUpperCase() == tokens.first &&
           tokens.first.contains(RegExp(r'[A-Z]'));
       final restHasLower = tokens.skip(1).any((t) => t != t.toUpperCase());
       if (firstAllUpper && restHasLower) {
@@ -238,23 +263,29 @@ class InvoicePdfService {
     final buyerStreet = _normalizedAddressField(data.buyer.street);
     final deliveryStreet = _normalizedAddressField(data.delivery.street);
     final buyerHouseNumber = _normalizedAddressField(data.buyer.houseNumber);
-    final deliveryHouseNumber = _normalizedAddressField(data.delivery.houseNumber);
+    final deliveryHouseNumber = _normalizedAddressField(
+      data.delivery.houseNumber,
+    );
     final buyerPostalCode = _normalizedAddressField(data.buyer.postalCode);
-    final deliveryPostalCode = _normalizedAddressField(data.delivery.postalCode);
+    final deliveryPostalCode = _normalizedAddressField(
+      data.delivery.postalCode,
+    );
     final buyerCity = _normalizedAddressField(data.buyer.city);
     final deliveryCity = _normalizedAddressField(data.delivery.city);
     final buyerState = _normalizedAddressField(data.buyer.state);
     final deliveryState = _normalizedAddressField(data.delivery.state);
-    final buyerCountryCode = _normalizedAddressField(data.buyer.countryCode)
-        .toUpperCase();
-    final deliveryCountryCode = _normalizedAddressField(data.delivery.countryCode)
-        .toUpperCase();
+    final buyerCountryCode = _normalizedAddressField(
+      data.buyer.countryCode,
+    ).toUpperCase();
+    final deliveryCountryCode = _normalizedAddressField(
+      data.delivery.countryCode,
+    ).toUpperCase();
 
     return buyerStreet != deliveryStreet ||
         buyerHouseNumber != deliveryHouseNumber ||
         buyerPostalCode != deliveryPostalCode ||
         buyerCity != deliveryCity ||
-      buyerState != deliveryState ||
+        buyerState != deliveryState ||
         buyerCountryCode != deliveryCountryCode;
   }
 
@@ -373,7 +404,9 @@ class InvoicePdfService {
 
     final base = value.substring(0, value.length - 4);
     final maxBaseLength = maxLength - 4;
-    var clampedBase = base.substring(0, maxBaseLength).replaceAll(RegExp(r'[_-]+$'), '');
+    var clampedBase = base
+        .substring(0, maxBaseLength)
+        .replaceAll(RegExp(r'[_-]+$'), '');
     if (clampedBase.isEmpty) {
       clampedBase = 'document';
     }
@@ -590,7 +623,10 @@ class InvoicePdfService {
           ),
         ),
         pw.SizedBox(height: 2),
-        pw.Text(_sanitizePdfText(value), style: const pw.TextStyle(fontSize: 9)),
+        pw.Text(
+          _sanitizePdfText(value),
+          style: const pw.TextStyle(fontSize: 9),
+        ),
       ],
     );
   }
@@ -612,7 +648,10 @@ class InvoicePdfService {
   }
 
   @visibleForTesting
-  String debugBuildInvoiceHeadlineLabel(InvoiceDocumentData data, bool useGerman) {
+  String debugBuildInvoiceHeadlineLabel(
+    InvoiceDocumentData data,
+    bool useGerman,
+  ) {
     return _buildInvoiceHeadlineLabel(data, useGerman);
   }
 
@@ -645,7 +684,9 @@ class InvoicePdfService {
           pw.Text(
             _sanitizePdfText(line.text),
             style: pw.TextStyle(
-              fontSize: useLegacyGermanResellerLayout ? 9 : (line.bold ? 9 : 8.6),
+              fontSize: useLegacyGermanResellerLayout
+                  ? 9
+                  : (line.bold ? 9 : 8.6),
               fontWeight: line.bold ? pw.FontWeight.bold : pw.FontWeight.normal,
             ),
           ),
@@ -665,13 +706,14 @@ class InvoicePdfService {
     final lines = <({String text, bool bold})>[];
 
     final hasIntraCommunityNote =
-      useGerman &&
-      !isPackingList &&
-      data.totals.vatRate <= 0 &&
-      _valid(data.buyer.vatId);
+        useGerman &&
+        !isPackingList &&
+        data.totals.vatRate <= 0 &&
+        _valid(data.buyer.vatId);
     if (hasIntraCommunityNote) {
       lines.add((
-        text: 'Innergemeinschaftliche Lieferung, Ihre USt.-ID: ${data.buyer.vatId}',
+        text:
+            'Innergemeinschaftliche Lieferung, Ihre USt.-ID: ${data.buyer.vatId}',
         bold: false,
       ));
     }
@@ -818,20 +860,29 @@ class InvoicePdfService {
     );
   }
 
-  pw.Widget _buildLinesTable(InvoiceDocumentData data, bool useGerman) {
+  pw.Widget _buildLinesTable(
+    InvoiceDocumentData data,
+    bool useGerman, {
+    required bool includeHtsCodeInDescription,
+  }) {
     final isPackingList = data.documentKind == InvoiceDocumentKind.packingList;
     final showHtsColumn = _shouldShowPackingListHtsColumn(data);
     final showWeightColumn = showHtsColumn;
     final showDiscountColumn =
         !isPackingList &&
         data.lines.any((line) => line.discountPercent.abs() > 0.0001);
-    final descriptionColumnIndex = 2 + (showHtsColumn ? 1 : 0) + (showWeightColumn ? 1 : 0);
+    final descriptionColumnIndex =
+        2 + (showHtsColumn ? 1 : 0) + (showWeightColumn ? 1 : 0);
     final quantityColumnIndex = descriptionColumnIndex + 1;
     final unitPriceColumnIndex = isPackingList ? null : quantityColumnIndex + 1;
-    final discountColumnIndex = showDiscountColumn ? unitPriceColumnIndex! + 1 : null;
+    final discountColumnIndex = showDiscountColumn
+        ? unitPriceColumnIndex! + 1
+        : null;
     final totalColumnIndex = isPackingList
         ? null
-        : (showDiscountColumn ? discountColumnIndex! + 1 : unitPriceColumnIndex! + 1);
+        : (showDiscountColumn
+              ? discountColumnIndex! + 1
+              : unitPriceColumnIndex! + 1);
     final headers = _lineTableHeaders(
       data: data,
       useGerman: useGerman,
@@ -844,6 +895,7 @@ class InvoicePdfService {
             line,
             useGerman,
             isPackingList,
+            includeHtsCodeInDescription,
           );
           return <String>[
             line.position.toString(),
@@ -865,7 +917,9 @@ class InvoicePdfService {
 
     if (rows.isEmpty) {
       final emptyRow = List<String>.filled(headers.length, '', growable: false);
-      emptyRow[descriptionColumnIndex] = useGerman ? 'Keine Positionen' : 'No items';
+      emptyRow[descriptionColumnIndex] = useGerman
+          ? 'Keine Positionen'
+          : 'No items';
       rows.add(emptyRow);
     }
 
@@ -892,15 +946,17 @@ class InvoicePdfService {
       quantityColumnIndex: const pw.FixedColumnWidth(40),
     };
     if (unitPriceColumnIndex != null) {
-      columnWidths[unitPriceColumnIndex] =
-          const pw.FixedColumnWidth(_invoiceTablePriceColumnWidth);
+      columnWidths[unitPriceColumnIndex] = const pw.FixedColumnWidth(
+        _invoiceTablePriceColumnWidth,
+      );
     }
     if (discountColumnIndex != null) {
       columnWidths[discountColumnIndex] = const pw.FixedColumnWidth(45);
     }
     if (totalColumnIndex != null) {
-      columnWidths[totalColumnIndex] =
-          const pw.FixedColumnWidth(_invoiceTablePriceColumnWidth);
+      columnWidths[totalColumnIndex] = const pw.FixedColumnWidth(
+        _invoiceTablePriceColumnWidth,
+      );
     }
 
     const accentRed = PdfColor(0.82, 0.18, 0.16);
@@ -937,17 +993,53 @@ class InvoicePdfService {
     InvoiceLineData line,
     bool useGerman,
     bool isPackingList,
+    bool includeHtsCodeInDescription,
   ) {
     final description = line.description.trim();
+    var baseDescription = description.isEmpty ? '-' : description;
+    if (includeHtsCodeInDescription) {
+      baseDescription = _prependHtsCodeLine(
+        baseDescription: baseDescription,
+        htsCode: line.hts,
+        useGerman: useGerman,
+      );
+    }
     if (!isPackingList || !line.backorderPending) {
-      return description.isEmpty ? '-' : description;
+      return baseDescription;
     }
 
-    final base = description.isEmpty ? '-' : description;
     final notice = useGerman
         ? 'Hinweis: Position wird nachgeliefert.'
         : 'Note: item will be delivered later.';
-    return '$base\n$notice';
+    return '$baseDescription\n$notice';
+  }
+
+  String _prependHtsCodeLine({
+    required String baseDescription,
+    required String htsCode,
+    required bool useGerman,
+  }) {
+    final normalizedHts = htsCode.trim();
+    if (normalizedHts.isEmpty || normalizedHts == '-') {
+      return baseDescription;
+    }
+    final label = useGerman ? 'HTS-Code' : 'HTS Code';
+    return '$label: $normalizedHts\n$baseDescription';
+  }
+
+  @visibleForTesting
+  String debugBuildLineDescription({
+    required InvoiceLineData line,
+    required bool useGerman,
+    required bool isPackingList,
+    required bool includeHtsCodeInDescription,
+  }) {
+    return _lineDescriptionWithBackorderNotice(
+      line,
+      useGerman,
+      isPackingList,
+      includeHtsCodeInDescription,
+    );
   }
 
   @visibleForTesting
@@ -991,9 +1083,7 @@ class InvoicePdfService {
             : (isNetBasis ? 'Unit price (net)' : 'Unit price'),
       if (showDiscountColumn) useGerman ? 'Rabatt %' : 'Discount %',
       if (!isPackingList)
-        useGerman
-            ? 'Gesamtpreis'
-            : (isNetBasis ? 'Total (net)' : 'Total'),
+        useGerman ? 'Gesamtpreis' : (isNetBasis ? 'Total (net)' : 'Total'),
     ];
   }
 
@@ -1007,11 +1097,11 @@ class InvoicePdfService {
         ? 'Summe Warenwert'
         : 'Summe Warenwert netto';
     final showGermanSeparateVat =
-      useGerman &&
-      data.documentKind == InvoiceDocumentKind.invoice &&
-      !isGrossBasis &&
-      totals.vatRate > 0.0001 &&
-      totals.vatAmount.abs() > 0.0001;
+        useGerman &&
+        data.documentKind == InvoiceDocumentKind.invoice &&
+        !isGrossBasis &&
+        totals.vatRate > 0.0001 &&
+        totals.vatAmount.abs() > 0.0001;
     final showVatHint = _shouldShowVatHint(
       useGerman: useGerman,
       showGermanSeparateVat: showGermanSeparateVat,
@@ -1203,10 +1293,7 @@ class InvoicePdfService {
                     style: const pw.TextStyle(fontSize: 9),
                   ),
                 ] else
-                  pw.Text(
-                    line,
-                    style: const pw.TextStyle(fontSize: 9),
-                  ),
+                  pw.Text(line, style: const pw.TextStyle(fontSize: 9)),
               ],
             ],
           ),
@@ -1223,7 +1310,8 @@ class InvoicePdfService {
     final hideGiroCode = _isEnglishNetOutsideEu(data);
     final giroCodePayload = _buildGiroCodePayload(data);
     final showPayPalQr =
-      _isPayPalPayment(data.paymentLabel) && !_hideShippingAndPayPalForProforma(data);
+        _isPayPalPayment(data.paymentLabel) &&
+        !_hideShippingAndPayPalForProforma(data);
     final paypalCodePayload = showPayPalQr ? _buildPayPalQrPayload(data) : null;
 
     return pw.Column(
@@ -1383,7 +1471,9 @@ class InvoicePdfService {
   }
 
   String _buildGiroCodePayload(InvoiceDocumentData data) {
-    final paypalFee = _displayPayPalFee(data) > 0 ? _displayPayPalFee(data) : 0.0;
+    final paypalFee = _displayPayPalFee(data) > 0
+        ? _displayPayPalFee(data)
+        : 0.0;
     final effectiveAmount = _displayGrandTotal(data) - paypalFee;
     final amount = effectiveAmount < 0 ? 0.0 : effectiveAmount;
     final amountToken = amount.toStringAsFixed(2);
@@ -1418,7 +1508,9 @@ class InvoicePdfService {
 
   String _buildPayPalQrPayload(InvoiceDocumentData data) {
     final reference = _giroPurpose(data);
-    final amount = _displayGrandTotal(data) < 0 ? 0.0 : _displayGrandTotal(data);
+    final amount = _displayGrandTotal(data) < 0
+        ? 0.0
+        : _displayGrandTotal(data);
     final amountToken = amount.toStringAsFixed(2);
     final currency = data.currency.trim().isEmpty
         ? 'EUR'
@@ -1485,8 +1577,9 @@ class InvoicePdfService {
   }
 
   @visibleForTesting
-  ({double shipping, double paypalFee, double grandTotal})
-      debugDisplayTotals(InvoiceDocumentData data) {
+  ({double shipping, double paypalFee, double grandTotal}) debugDisplayTotals(
+    InvoiceDocumentData data,
+  ) {
     return (
       shipping: _displayShipping(data),
       paypalFee: _displayPayPalFee(data),
@@ -1559,34 +1652,92 @@ class InvoicePdfService {
 
   bool _isEuCountry(String countryToken) {
     const euCountryTokens = <String>{
-      'AT', 'AUT', 'AUSTRIA',
-      'BE', 'BEL', 'BELGIUM',
-      'BG', 'BGR', 'BULGARIA',
-      'HR', 'HRV', 'CROATIA',
-      'CY', 'CYP', 'CYPRUS',
-      'CZ', 'CZE', 'CZECH REPUBLIC',
-      'DK', 'DNK', 'DENMARK',
-      'EE', 'EST', 'ESTONIA',
-      'FI', 'FIN', 'FINLAND',
-      'FR', 'FRA', 'FRANCE',
-      'DE', 'DEU', 'GERMANY', 'DEUTSCHLAND',
-      'GR', 'GRC', 'GREECE',
+      'AT',
+      'AUT',
+      'AUSTRIA',
+      'BE',
+      'BEL',
+      'BELGIUM',
+      'BG',
+      'BGR',
+      'BULGARIA',
+      'HR',
+      'HRV',
+      'CROATIA',
+      'CY',
+      'CYP',
+      'CYPRUS',
+      'CZ',
+      'CZE',
+      'CZECH REPUBLIC',
+      'DK',
+      'DNK',
+      'DENMARK',
+      'EE',
+      'EST',
+      'ESTONIA',
+      'FI',
+      'FIN',
+      'FINLAND',
+      'FR',
+      'FRA',
+      'FRANCE',
+      'DE',
+      'DEU',
+      'GERMANY',
+      'DEUTSCHLAND',
+      'GR',
+      'GRC',
+      'GREECE',
       'EL',
-      'HU', 'HUN', 'HUNGARY',
-      'IE', 'IRL', 'IRELAND',
-      'IT', 'ITA', 'ITALY', 'ITALIA',
-      'LV', 'LVA', 'LATVIA',
-      'LT', 'LTU', 'LITHUANIA',
-      'LU', 'LUX', 'LUXEMBOURG',
-      'MT', 'MLT', 'MALTA',
-      'NL', 'NLD', 'NETHERLANDS', 'HOLLAND', 'NIEDERLANDE',
-      'PL', 'POL', 'POLAND',
-      'PT', 'PRT', 'PORTUGAL',
-      'RO', 'ROU', 'ROMANIA',
-      'SK', 'SVK', 'SLOVAKIA',
-      'SI', 'SVN', 'SLOVENIA',
-      'ES', 'ESP', 'SPAIN',
-      'SE', 'SWE', 'SWEDEN',
+      'HU',
+      'HUN',
+      'HUNGARY',
+      'IE',
+      'IRL',
+      'IRELAND',
+      'IT',
+      'ITA',
+      'ITALY',
+      'ITALIA',
+      'LV',
+      'LVA',
+      'LATVIA',
+      'LT',
+      'LTU',
+      'LITHUANIA',
+      'LU',
+      'LUX',
+      'LUXEMBOURG',
+      'MT',
+      'MLT',
+      'MALTA',
+      'NL',
+      'NLD',
+      'NETHERLANDS',
+      'HOLLAND',
+      'NIEDERLANDE',
+      'PL',
+      'POL',
+      'POLAND',
+      'PT',
+      'PRT',
+      'PORTUGAL',
+      'RO',
+      'ROU',
+      'ROMANIA',
+      'SK',
+      'SVK',
+      'SLOVAKIA',
+      'SI',
+      'SVN',
+      'SLOVENIA',
+      'ES',
+      'ESP',
+      'SPAIN',
+      'SE',
+      'SWE',
+      'SWEDEN',
     };
     return euCountryTokens.contains(countryToken.trim().toUpperCase());
   }
@@ -1756,13 +1907,13 @@ class InvoicePdfService {
         upper == 'NIEDERLANDE';
   }
 
-        bool _isLuxembourgAddress(String countryCode) {
-          final upper = countryCode.trim().toUpperCase();
-          return upper == 'LU' ||
-          upper == 'LUX' ||
-          upper == 'LUXEMBOURG' ||
-          upper == 'LUXEMBURG';
-        }
+  bool _isLuxembourgAddress(String countryCode) {
+    final upper = countryCode.trim().toUpperCase();
+    return upper == 'LU' ||
+        upper == 'LUX' ||
+        upper == 'LUXEMBOURG' ||
+        upper == 'LUXEMBURG';
+  }
 
   String _postalCityLine(
     InvoicePartyData party, {
@@ -1772,8 +1923,8 @@ class InvoicePdfService {
     final isItaly = _isItalianAddress(party.countryCode);
     final isSwitzerland = _isSwitzerlandAddress(party.countryCode);
     final isUsAddress = _isUsAddress(party.countryCode);
-    final isAustralianEnglish = !useGerman &&
-        _isAustralianAddress(party.countryCode);
+    final isAustralianEnglish =
+        !useGerman && _isAustralianAddress(party.countryCode);
     final isUsOrAustralia = _isUsOrAustraliaAddress(party.countryCode);
     final isPostalAfterCityCountry = _isPostalAfterCityCountry(
       party.countryCode,
@@ -1781,11 +1932,11 @@ class InvoicePdfService {
     final city = party.city.trim();
     final state = party.state.trim();
     final stateToken = isAustralianEnglish
-      ? _abbreviateAustralianState(state)
-      : (isUsAddress ? _abbreviateUsState(state) : state);
+        ? _abbreviateAustralianState(state)
+        : (isUsAddress ? _abbreviateUsState(state) : state);
     final swissCantonCode = _swissCantonCodeFromAdministrativeUnit(state);
     final cityWithSwissCanton =
-      swissCantonCode == null || city.isEmpty || city == '-'
+        swissCantonCode == null || city.isEmpty || city == '-'
         ? city
         : '$city $swissCantonCode';
     final postalCode = party.postalCode.trim();
@@ -1813,9 +1964,11 @@ class InvoicePdfService {
       return _joinValid([city, stateToken, postalCode]);
     }
 
-    final cityToken =
-      isItaly
-        ? _formatItalianCityWithProvinceCode(city: city, administrativeUnit: state)
+    final cityToken = isItaly
+        ? _formatItalianCityWithProvinceCode(
+            city: city,
+            administrativeUnit: state,
+          )
         : city;
 
     return _joinValid([postalCode, cityToken]);
@@ -1842,8 +1995,10 @@ class InvoicePdfService {
       return startCodeMatch.group(1)?.toUpperCase();
     }
 
-    final isoMatch = RegExp(r'\bCH[-\s]?([A-Za-z]{2})\b', caseSensitive: false)
-        .firstMatch(trimmed);
+    final isoMatch = RegExp(
+      r'\bCH[-\s]?([A-Za-z]{2})\b',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
     if (isoMatch != null) {
       return isoMatch.group(1)?.toUpperCase();
     }
@@ -1877,7 +2032,9 @@ class InvoicePdfService {
     return '$cleanedCity ($provinceCode)';
   }
 
-  String? _italianProvinceCodeFromAdministrativeUnit(String administrativeUnit) {
+  String? _italianProvinceCodeFromAdministrativeUnit(
+    String administrativeUnit,
+  ) {
     final normalized = administrativeUnit.trim();
     if (normalized.isEmpty || normalized == '-') {
       return null;
@@ -1888,14 +2045,17 @@ class InvoicePdfService {
       return startCodeMatch.group(1)?.toUpperCase();
     }
 
-    final parenthesizedCodeMatch = RegExp(r'\(([A-Za-z]{2})\)')
-        .firstMatch(normalized);
+    final parenthesizedCodeMatch = RegExp(
+      r'\(([A-Za-z]{2})\)',
+    ).firstMatch(normalized);
     if (parenthesizedCodeMatch != null) {
       return parenthesizedCodeMatch.group(1)?.toUpperCase();
     }
 
-    final isoCodeMatch = RegExp(r'\bIT[-\s]?([A-Za-z]{2})\b', caseSensitive: false)
-        .firstMatch(normalized);
+    final isoCodeMatch = RegExp(
+      r'\bIT[-\s]?([A-Za-z]{2})\b',
+      caseSensitive: false,
+    ).firstMatch(normalized);
     if (isoCodeMatch != null) {
       return isoCodeMatch.group(1)?.toUpperCase();
     }
@@ -1969,11 +2129,7 @@ class InvoicePdfService {
     required bool useGerman,
     bool isProforma = false,
   }) {
-    return _postalCityLine(
-      party,
-      useGerman: useGerman,
-      isProforma: isProforma,
-    );
+    return _postalCityLine(party, useGerman: useGerman, isProforma: isProforma);
   }
 
   @visibleForTesting
@@ -1998,7 +2154,10 @@ class InvoicePdfService {
   }
 
   @visibleForTesting
-  String debugDisplayCountryForAddress(String value, {bool showGermany = false}) {
+  String debugDisplayCountryForAddress(
+    String value, {
+    bool showGermany = false,
+  }) {
     return _displayCountryForAddress(value, showGermany: showGermany);
   }
 
@@ -2118,10 +2277,10 @@ class InvoicePdfService {
   }
 
   bool _isPoBoxStreet(String street) {
-    final normalized = street
-        .trim()
-        .toUpperCase()
-        .replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    final normalized = street.trim().toUpperCase().replaceAll(
+      RegExp(r'[^A-Z0-9]'),
+      '',
+    );
     return normalized == 'POBOX';
   }
 
@@ -2256,7 +2415,10 @@ class InvoicePdfService {
     return hasAlphanumeric ? normalized : '-';
   }
 
-  bool _useLegacyGermanResellerLayout(InvoiceDocumentData data, bool useGerman) {
+  bool _useLegacyGermanResellerLayout(
+    InvoiceDocumentData data,
+    bool useGerman,
+  ) {
     return useGerman &&
         data.documentKind == InvoiceDocumentKind.invoice &&
         data.isReseller &&

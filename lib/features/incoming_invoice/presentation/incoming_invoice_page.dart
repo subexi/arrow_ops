@@ -7,7 +7,12 @@ import 'package:data_table_2/data_table_2.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' show DataCell, DataRow, DataTableSource;
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as flutter_material show Material, MaterialType;
+import 'package:material_ui/material_ui.dart'
+    hide DataCell, DataColumn, DataRow, DataTableSource;
 import 'package:flutter/services.dart';
 
 import '../data/incoming_invoice_repository.dart';
@@ -24,6 +29,10 @@ class IncomingInvoicePage extends StatefulWidget {
 class _IncomingInvoicePageState extends State<IncomingInvoicePage>
     with WidgetsBindingObserver {
   static const int _slowLoadThresholdMs = 300;
+  static const bool _perfLoggingEnabled = bool.fromEnvironment(
+    'ARROW_OPS_INCOMING_INVOICE_PERF_LOGGING',
+    defaultValue: false,
+  );
   static const Duration _resizeSettleDelay = Duration(milliseconds: 280);
   static const bool _resizePerfLoggingEnabled = bool.fromEnvironment(
     'ARROW_OPS_RESIZE_PERF_LOGGING',
@@ -36,6 +45,7 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
   final _searchController = TextEditingController();
   late final ScrollController _tableVerticalScrollController;
   late final ScrollController _tableHorizontalScrollController;
+  late final PaginatorController _paginatorController;
   final Stopwatch _resizeStopwatch = Stopwatch();
 
   List<IncomingInvoiceRow> _rows = const [];
@@ -63,12 +73,14 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
   int _resizeDataRowBuildCountAtStart = 0;
   Duration _resizeTotalFrameDuration = Duration.zero;
   Duration _resizeMaxFrameDuration = Duration.zero;
+  int _rowsPerPage = 50;
 
   @override
   void initState() {
     super.initState();
     _tableVerticalScrollController = ScrollController();
     _tableHorizontalScrollController = ScrollController();
+    _paginatorController = PaginatorController();
     if (_resizePerfLoggingEnabled && kDebugMode) {
       WidgetsBinding.instance.addObserver(this);
       WidgetsBinding.instance.addTimingsCallback(_onFrameTimings);
@@ -215,17 +227,19 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
           stateUpdateDurationMs;
       loadStopwatch.stop();
       final totalDurationMs = loadStopwatch.elapsedMilliseconds;
-      final isSlowLoad = totalDurationMs >= _slowLoadThresholdMs;
-      final marker = isSlowLoad ? '⚠️ SLOW' : '⏱️';
-      debugPrint(
-        '$marker Rechnungseingang laden: '
-        'rows=${rows.length}, '
-        'db=$dbLoadDurationMs ms, '
-        'setState=$stateUpdateDurationMs ms, '
-        'render=${uiRenderDurationMs < 0 ? 0 : uiRenderDurationMs} ms, '
-        'total=$totalDurationMs ms, '
-        'threshold=$_slowLoadThresholdMs ms',
-      );
+      if (_perfLoggingEnabled) {
+        final isSlowLoad = totalDurationMs >= _slowLoadThresholdMs;
+        final marker = isSlowLoad ? '⚠️ SLOW' : '⏱️';
+        debugPrint(
+          '$marker Rechnungseingang laden: '
+          'rows=${rows.length}, '
+          'db=$dbLoadDurationMs ms, '
+          'setState=$stateUpdateDurationMs ms, '
+          'render=${uiRenderDurationMs < 0 ? 0 : uiRenderDurationMs} ms, '
+          'total=$totalDurationMs ms, '
+          'threshold=$_slowLoadThresholdMs ms',
+        );
+      }
     } catch (error) {
       if (!mounted) {
         loadStopwatch.stop();
@@ -245,17 +259,19 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
           stateUpdateDurationMs;
       loadStopwatch.stop();
       final totalDurationMs = loadStopwatch.elapsedMilliseconds;
-      final isSlowLoad = totalDurationMs >= _slowLoadThresholdMs;
-      final marker = isSlowLoad ? '⚠️ SLOW' : '⏱️';
-      debugPrint(
-        '$marker Rechnungseingang laden fehlgeschlagen: '
-        'db=$dbLoadDurationMs ms, '
-        'setState=$stateUpdateDurationMs ms, '
-        'render=${uiRenderDurationMs < 0 ? 0 : uiRenderDurationMs} ms, '
-        'total=$totalDurationMs ms, '
-        'threshold=$_slowLoadThresholdMs ms, '
-        'error=$error',
-      );
+      if (_perfLoggingEnabled) {
+        final isSlowLoad = totalDurationMs >= _slowLoadThresholdMs;
+        final marker = isSlowLoad ? '⚠️ SLOW' : '⏱️';
+        debugPrint(
+          '$marker Rechnungseingang laden fehlgeschlagen: '
+          'db=$dbLoadDurationMs ms, '
+          'setState=$stateUpdateDurationMs ms, '
+          'render=${uiRenderDurationMs < 0 ? 0 : uiRenderDurationMs} ms, '
+          'total=$totalDurationMs ms, '
+          'threshold=$_slowLoadThresholdMs ms, '
+          'error=$error',
+        );
+      }
     }
   }
 
@@ -326,15 +342,17 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
     );
     editDialogStopwatch.stop();
     final editDialogDurationMs = editDialogStopwatch.elapsedMilliseconds;
-    final editDialogMarker = editDialogDurationMs >= _slowLoadThresholdMs
-        ? '⚠️ SLOW'
-        : '⏱️';
-    debugPrint(
-      '$editDialogMarker Rechnungseingang bearbeiten Dialog: '
-      '${edited == null ? 'abgebrochen' : 'gespeichert'} '
-      'in $editDialogDurationMs ms '
-      '(threshold=$_slowLoadThresholdMs ms)',
-    );
+    if (_perfLoggingEnabled) {
+      final editDialogMarker = editDialogDurationMs >= _slowLoadThresholdMs
+          ? '⚠️ SLOW'
+          : '⏱️';
+      debugPrint(
+        '$editDialogMarker Rechnungseingang bearbeiten Dialog: '
+        '${edited == null ? 'abgebrochen' : 'gespeichert'} '
+        'in $editDialogDurationMs ms '
+        '(threshold=$_slowLoadThresholdMs ms)',
+      );
+    }
     if (edited == null) {
       return;
     }
@@ -371,6 +389,7 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
       _visibleRows = _computeVisibleRows();
       _visibleDataRows = _buildDataRows(_visibleRows);
     });
+    _goToFirstTablePage();
   }
 
   void _applyDeletedRow(int riId) {
@@ -389,6 +408,7 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
       _visibleRows = _computeVisibleRows();
       _visibleDataRows = _buildDataRows(_visibleRows);
     });
+    _goToFirstTablePage();
   }
 
   void _applyImportedRows(List<IncomingInvoiceRow> importedRows) {
@@ -403,6 +423,7 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
       _visibleRows = _computeVisibleRows();
       _visibleDataRows = _buildDataRows(_visibleRows);
     });
+    _goToFirstTablePage();
   }
 
   IncomingInvoiceOptions _buildOptionsFromRows(List<IncomingInvoiceRow> rows) {
@@ -445,6 +466,7 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
       _visibleRows = _computeVisibleRows();
       _visibleDataRows = _buildDataRows(_visibleRows);
     });
+    _goToFirstTablePage();
   }
 
   Future<void> _deleteSelectedRow() async {
@@ -559,6 +581,7 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
       _visibleRows = _computeVisibleRows();
       _visibleDataRows = _buildDataRows(_visibleRows);
     });
+    _goToFirstTablePage();
   }
 
   Future<String?> _pickImportPath() async {
@@ -865,11 +888,13 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
       markStage('UI aktualisieren');
       importStopwatch.stop();
       final elapsedMs = importStopwatch.elapsedMilliseconds;
-      debugPrint(
-        '⏱️ Rechnungseingang CSV-Import: $importedCount importiert, '
-        '$skippedCount übersprungen in $elapsedMs ms | Top: '
-        '${topStagesSummary()}',
-      );
+      if (_perfLoggingEnabled) {
+        debugPrint(
+          '⏱️ Rechnungseingang CSV-Import: $importedCount importiert, '
+          '$skippedCount übersprungen in $elapsedMs ms | Top: '
+          '${topStagesSummary()}',
+        );
+      }
       if (!mounted) {
         return;
       }
@@ -884,10 +909,12 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
     } catch (error) {
       importStopwatch.stop();
       final elapsedMs = importStopwatch.elapsedMilliseconds;
-      debugPrint(
-        '⏱️ Rechnungseingang CSV-Import fehlgeschlagen nach $elapsedMs ms: '
-        '$error | Top: ${topStagesSummary()}',
-      );
+      if (_perfLoggingEnabled) {
+        debugPrint(
+          '⏱️ Rechnungseingang CSV-Import fehlgeschlagen nach $elapsedMs ms: '
+          '$error | Top: ${topStagesSummary()}',
+        );
+      }
       if (!mounted) {
         return;
       }
@@ -981,25 +1008,23 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
       );
 
   Future<void> _jumpToTableStart() {
-    if (!_tableVerticalScrollController.hasClients) {
-      return Future<void>.value();
+    if (_paginatorController.isAttached) {
+      _paginatorController.goToFirstPage();
     }
-    return _tableVerticalScrollController.animateTo(
-      0,
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeOut,
-    );
+    return Future<void>.value();
   }
 
   Future<void> _jumpToTableEnd() {
-    if (!_tableVerticalScrollController.hasClients) {
-      return Future<void>.value();
+    if (_paginatorController.isAttached) {
+      _paginatorController.goToLastPage();
     }
-    return _tableVerticalScrollController.animateTo(
-      _tableVerticalScrollController.position.maxScrollExtent,
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeOut,
-    );
+    return Future<void>.value();
+  }
+
+  void _goToFirstTablePage() {
+    if (_paginatorController.isAttached) {
+      _paginatorController.goToFirstPage();
+    }
   }
 
   void _selectRow(int rowId) {
@@ -1063,6 +1088,7 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
     final visibleRows = _visibleRows;
     final visibleDataRows = _visibleDataRows;
     final hasSearch = _searchQuery.trim().isNotEmpty;
+    final tableSource = _IncomingInvoiceTableSource(visibleDataRows);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Rechnungseingang')),
@@ -1189,30 +1215,44 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
                         interactive: true,
                         notificationPredicate: (notification) =>
                             notification.metrics.axis == Axis.vertical,
-                        child: DataTable2(
-                          minWidth: 1450,
-                          fixedTopRows: 1,
-                          headingRowHeight: 64,
-                          dataRowHeight: 72,
-                          showCheckboxColumn: false,
-                          scrollController: _tableVerticalScrollController,
-                          horizontalScrollController:
-                              _tableHorizontalScrollController,
-                          sortColumnIndex: _sortColumnIndex,
-                          sortAscending: _sortAscending,
-                          columns: [
-                            _column('Datum', 0),
-                            _column('Name', 1, fixedWidth: 240),
-                            _column('Verwendung', 2, fixedWidth: 240),
-                            _column('Kat1', 3, fixedWidth: 180),
-                            _column('Kat2', 4, fixedWidth: 180),
-                            _column('Land', 5),
-                            _column('Brutto', 6),
-                            _column('MwSt-Satz', 7),
-                            _column('Netto', 8),
-                            _column('MwSt', 9),
-                          ],
-                          rows: visibleDataRows,
+                        child: flutter_material.Material(
+                          type: flutter_material.MaterialType.transparency,
+                          child: PaginatedDataTable2(
+                            minWidth: 1450,
+                            sortColumnIndex: _sortColumnIndex,
+                            sortAscending: _sortAscending,
+                            headingRowHeight: 64,
+                            dataRowHeight: 72,
+                            showCheckboxColumn: false,
+                            scrollController: _tableVerticalScrollController,
+                            horizontalScrollController:
+                                _tableHorizontalScrollController,
+                            rowsPerPage: _rowsPerPage,
+                            availableRowsPerPage: const [25, 50, 100, 200],
+                            onRowsPerPageChanged: (value) {
+                              if (value == null) {
+                                return;
+                              }
+                              setState(() {
+                                _rowsPerPage = value;
+                              });
+                            },
+                            showFirstLastButtons: true,
+                            controller: _paginatorController,
+                            columns: [
+                              _column('Datum', 0),
+                              _column('Name', 1, fixedWidth: 240),
+                              _column('Verwendung', 2, fixedWidth: 240),
+                              _column('Kat1', 3, fixedWidth: 180),
+                              _column('Kat2', 4, fixedWidth: 180),
+                              _column('Land', 5),
+                              _column('Brutto', 6),
+                              _column('MwSt-Satz', 7),
+                              _column('Netto', 8),
+                              _column('MwSt', 9),
+                            ],
+                            source: tableSource,
+                          ),
                         ),
                       ),
                     ),
@@ -1222,4 +1262,27 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
       ),
     );
   }
+}
+
+class _IncomingInvoiceTableSource extends DataTableSource {
+  _IncomingInvoiceTableSource(this._rows);
+
+  final List<DataRow> _rows;
+
+  @override
+  DataRow? getRow(int index) {
+    if (index < 0 || index >= _rows.length) {
+      return null;
+    }
+    return _rows[index];
+  }
+
+  @override
+  bool get isRowCountApproximate => false;
+
+  @override
+  int get rowCount => _rows.length;
+
+  @override
+  int get selectedRowCount => 0;
 }

@@ -1,7 +1,7 @@
 import 'package:arrow_ops/features/inventory/domain/parts_procurement_models.dart';
 import 'package:arrow_ops/features/inventory/presentation/widgets/parts_procurement_form_dialog.dart';
 import 'package:arrow_ops/features/item/domain/item_models.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _DialogHarness extends StatefulWidget {

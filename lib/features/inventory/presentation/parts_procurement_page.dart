@@ -4,7 +4,11 @@ import 'dart:convert';
 import 'package:data_table_2/data_table_2.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' show DataCell, DataRow;
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as flutter_material show Material, MaterialType;
+import 'package:material_ui/material_ui.dart' hide DataCell, DataColumn, DataRow;
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -1325,71 +1329,74 @@ class _PartsProcurementPageState extends State<PartsProcurementPage> {
                         interactive: true,
                         notificationPredicate: (notification) =>
                             notification.metrics.axis == Axis.vertical,
-                        child: DataTable2(
-                          minWidth: 1450,
-                          fixedTopRows: 1,
-                          scrollController: _tableVerticalScrollController,
-                          horizontalScrollController:
-                              _tableHorizontalScrollController,
-                          sortColumnIndex: _sortColumnIndex,
-                          sortAscending: _sortAscending,
-                          columns: [
-                            _column('Bezeichnung', 0),
-                            _column('Beschaffungsdatum', 1),
-                            _column('Menge in Stk', 3),
-                            _column('EK netto / Stk', 4),
-                            _column('Gesamt EK netto', 5),
-                            _column('Beschreibung', 6),
-                            _column('Verwendung', 7),
-                            _column('Lieferant', 8),
-                            _column('Materialbeschreibung', 9),
-                            _column('Notiz', 10),
-                            _column('Bezahlt', 2),
-                          ],
-                          rows: visibleRows
-                              .map(
-                                (row) => DataRow(
-                                  selected: _selectedIds.contains(row.ppId),
-                                  onSelectChanged: (selected) {
-                                    setState(() {
-                                      if (selected == true) {
-                                        _selectedIds = {
-                                          ..._selectedIds,
-                                          row.ppId,
-                                        };
-                                        _selectedId = row.ppId;
-                                      } else {
-                                        _selectedIds = _selectedIds
-                                            .where((id) => id != row.ppId)
-                                            .toSet();
-                                        if (_selectedId == row.ppId) {
-                                          _selectedId = _selectedIds.isEmpty
-                                              ? null
-                                              : _selectedIds.first;
+                        child: flutter_material.Material(
+                          type: flutter_material.MaterialType.transparency,
+                          child: DataTable2(
+                            minWidth: 1450,
+                            fixedTopRows: 1,
+                            scrollController: _tableVerticalScrollController,
+                            horizontalScrollController:
+                                _tableHorizontalScrollController,
+                            sortColumnIndex: _sortColumnIndex,
+                            sortAscending: _sortAscending,
+                            columns: [
+                              _column('Bezeichnung', 0),
+                              _column('Beschaffungsdatum', 1),
+                              _column('Menge in Stk', 3),
+                              _column('EK netto / Stk', 4),
+                              _column('Gesamt EK netto', 5),
+                              _column('Beschreibung', 6),
+                              _column('Verwendung', 7),
+                              _column('Lieferant', 8),
+                              _column('Materialbeschreibung', 9),
+                              _column('Notiz', 10),
+                              _column('Bezahlt', 2),
+                            ],
+                            rows: visibleRows
+                                .map(
+                                  (row) => DataRow(
+                                    selected: _selectedIds.contains(row.ppId),
+                                    onSelectChanged: (selected) {
+                                      setState(() {
+                                        if (selected == true) {
+                                          _selectedIds = {
+                                            ..._selectedIds,
+                                            row.ppId,
+                                          };
+                                          _selectedId = row.ppId;
+                                        } else {
+                                          _selectedIds = _selectedIds
+                                              .where((id) => id != row.ppId)
+                                              .toSet();
+                                          if (_selectedId == row.ppId) {
+                                            _selectedId = _selectedIds.isEmpty
+                                                ? null
+                                                : _selectedIds.first;
+                                          }
                                         }
-                                      }
-                                    });
-                                  },
-                                  cells: [
-                                    _textCell(row, row.ppIdi),
-                                    _textCell(row, row.ppPurchaseDate),
-                                    _textCell(row, row.ppQuantity.toString()),
-                                    _moneyCell(row, row.ppPriceNet),
-                                    _moneyCell(row, row.ppTotalPriceNet),
-                                    _textCell(
-                                      row,
-                                      row.ppDescriptionDeLong,
-                                      width: 280,
-                                    ),
-                                    _textCell(row, row.ppPointOfUse),
-                                    _textCell(row, row.ppPartSource),
-                                    _textCell(row, row.ppMaterial),
-                                    _textCell(row, row.ppNote),
-                                    _textCell(row, row.ppPaidDate),
-                                  ],
-                                ),
-                              )
-                              .toList(growable: false),
+                                      });
+                                    },
+                                    cells: [
+                                      _textCell(row, row.ppIdi),
+                                      _textCell(row, row.ppPurchaseDate),
+                                      _textCell(row, row.ppQuantity.toString()),
+                                      _moneyCell(row, row.ppPriceNet),
+                                      _moneyCell(row, row.ppTotalPriceNet),
+                                      _textCell(
+                                        row,
+                                        row.ppDescriptionDeLong,
+                                        width: 280,
+                                      ),
+                                      _textCell(row, row.ppPointOfUse),
+                                      _textCell(row, row.ppPartSource),
+                                      _textCell(row, row.ppMaterial),
+                                      _textCell(row, row.ppNote),
+                                      _textCell(row, row.ppPaidDate),
+                                    ],
+                                  ),
+                                )
+                                .toList(growable: false),
+                          ),
                         ),
                       ),
                     ),

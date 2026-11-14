@@ -4,7 +4,11 @@ import 'dart:io';
 import 'package:data_table_2/data_table_2.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' show DataCell, DataRow;
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as flutter_material show Material, MaterialType;
+import 'package:material_ui/material_ui.dart' hide DataCell, DataColumn, DataRow;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -3694,20 +3698,23 @@ class _ItemCataloguePageState extends State<ItemCataloguePage> {
                           );
                         }
 
-                        return DataTable2(
-                          showCheckboxColumn: false,
-                          sortColumnIndex: _catalogueSortColumnIndex,
-                          sortAscending: _catalogueSortAscending,
-                          scrollController: _catalogueVerticalController,
-                          horizontalScrollController: _catalogueHorizontalController,
-                          isVerticalScrollBarVisible: true,
-                          isHorizontalScrollBarVisible: true,
-                          columnSpacing: isCompact ? 10.0 : 16.0,
-                          horizontalMargin: isCompact ? 8.0 : 12.0,
-                          minWidth: tableMinWidth,
-                          fixedTopRows: 1,
-                          columns: columns,
-                          rows: rows,
+                        return flutter_material.Material(
+                          type: flutter_material.MaterialType.transparency,
+                          child: DataTable2(
+                            showCheckboxColumn: false,
+                            sortColumnIndex: _catalogueSortColumnIndex,
+                            sortAscending: _catalogueSortAscending,
+                            scrollController: _catalogueVerticalController,
+                            horizontalScrollController: _catalogueHorizontalController,
+                            isVerticalScrollBarVisible: true,
+                            isHorizontalScrollBarVisible: true,
+                            columnSpacing: isCompact ? 10.0 : 16.0,
+                            horizontalMargin: isCompact ? 8.0 : 12.0,
+                            minWidth: tableMinWidth,
+                            fixedTopRows: 1,
+                            columns: columns,
+                            rows: rows,
+                          ),
                         );
                       },
                     ),
@@ -4069,61 +4076,64 @@ class _ItemCataloguePageState extends State<ItemCataloguePage> {
                   ? const Center(child: Text('Bitte zuerst oben einen Artikel auswaehlen.'))
                   : visibleBomRows.isEmpty
                       ? const Center(child: Text('Keine untergeordneten BOM-Eintraege gefunden.'))
-                      : DataTable2(
-                          showCheckboxColumn: false,
-                          sortColumnIndex: _bomSortColumnIndex,
-                          sortAscending: _bomSortAscending,
-                          scrollController: _bomVerticalController,
-                          horizontalScrollController: _bomHorizontalController,
-                          isVerticalScrollBarVisible: true,
-                          isHorizontalScrollBarVisible: true,
-                          fixedTopRows: 1,
-                          headingRowHeight: 44,
-                          headingRowColor: WidgetStateProperty.resolveWith(
-                            (_) => Theme.of(context).colorScheme.surfaceContainerHighest,
-                          ),
-                          headingTextStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: Theme.of(context).colorScheme.onSurface,
-                          ),
-                          border: TableBorder(
-                            horizontalInside: BorderSide(
-                              color: Theme.of(context).dividerColor,
-                              width: 0.6,
+                      : flutter_material.Material(
+                          type: flutter_material.MaterialType.transparency,
+                          child: DataTable2(
+                            showCheckboxColumn: false,
+                            sortColumnIndex: _bomSortColumnIndex,
+                            sortAscending: _bomSortAscending,
+                            scrollController: _bomVerticalController,
+                            horizontalScrollController: _bomHorizontalController,
+                            isVerticalScrollBarVisible: true,
+                            isHorizontalScrollBarVisible: true,
+                            fixedTopRows: 1,
+                            headingRowHeight: 44,
+                            headingRowColor: WidgetStateProperty.resolveWith(
+                              (_) => Theme.of(context).colorScheme.surfaceContainerHighest,
                             ),
+                            headingTextStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: Theme.of(context).colorScheme.onSurface,
+                            ),
+                            border: TableBorder(
+                              horizontalInside: BorderSide(
+                                color: Theme.of(context).dividerColor,
+                                width: 0.6,
+                              ),
+                            ),
+                            minWidth: 940,
+                            columns: [
+                              DataColumn2(label: const Text('ID'), onSort: _onBomSort, size: ColumnSize.S),
+                              DataColumn2(label: const Text('Artikel-ID'), onSort: _onBomSort, size: ColumnSize.S),
+                              DataColumn2(label: const Text('Eltern Artikel (Katalog)'), onSort: _onBomSort, size: ColumnSize.L),
+                              DataColumn2(label: const Text('Menge'), onSort: _onBomSort, size: ColumnSize.S),
+                              DataColumn2(label: const Text('Bezeichnung'), onSort: _onBomSort, size: ColumnSize.M),
+                              DataColumn2(label: const Text('Netto-Einkaufspreis'), onSort: _onBomSort, size: ColumnSize.M),
+                              const DataColumn2(label: Text('Bild'), fixedWidth: 72),
+                            ],
+                            rows: visibleBomRows
+                                .map((row) {
+                                  final item = _catalogueById[row.ibItemId];
+                                  return DataRow(
+                                    selected: row.ibId == _selectedBomId,
+                                    onSelectChanged: (_) {
+                                      setState(() {
+                                        _selectedBomId = row.ibId;
+                                      });
+                                    },
+                                    cells: [
+                                      DataCell(Text('${row.ibId ?? 0}')),
+                                      DataCell(Text(row.ibItemId.toString())),
+                                      DataCell(Text(_parentArticleLabelOf(row))),
+                                      DataCell(Text(row.ibQuantity.toString())),
+                                      DataCell(Text(item?.icIdi ?? '')),
+                                      DataCell(Text(_formatDecimal(_bomNetPurchaseTotalOf(row), 2))),
+                                      DataCell(item == null ? _emptyImagePreview() : _buildCatalogueImagePreview(item)),
+                                    ],
+                                  );
+                                })
+                                .toList(growable: false),
                           ),
-                          minWidth: 940,
-                          columns: [
-                            DataColumn2(label: const Text('ID'), onSort: _onBomSort, size: ColumnSize.S),
-                            DataColumn2(label: const Text('Artikel-ID'), onSort: _onBomSort, size: ColumnSize.S),
-                            DataColumn2(label: const Text('Eltern Artikel (Katalog)'), onSort: _onBomSort, size: ColumnSize.L),
-                            DataColumn2(label: const Text('Menge'), onSort: _onBomSort, size: ColumnSize.S),
-                            DataColumn2(label: const Text('Bezeichnung'), onSort: _onBomSort, size: ColumnSize.M),
-                            DataColumn2(label: const Text('Netto-Einkaufspreis'), onSort: _onBomSort, size: ColumnSize.M),
-                            const DataColumn2(label: Text('Bild'), fixedWidth: 72),
-                          ],
-                          rows: visibleBomRows
-                              .map((row) {
-                                final item = _catalogueById[row.ibItemId];
-                                return DataRow(
-                                  selected: row.ibId == _selectedBomId,
-                                  onSelectChanged: (_) {
-                                    setState(() {
-                                      _selectedBomId = row.ibId;
-                                    });
-                                  },
-                                  cells: [
-                                    DataCell(Text('${row.ibId ?? 0}')),
-                                    DataCell(Text(row.ibItemId.toString())),
-                                    DataCell(Text(_parentArticleLabelOf(row))),
-                                    DataCell(Text(row.ibQuantity.toString())),
-                                    DataCell(Text(item?.icIdi ?? '')),
-                                    DataCell(Text(_formatDecimal(_bomNetPurchaseTotalOf(row), 2))),
-                                    DataCell(item == null ? _emptyImagePreview() : _buildCatalogueImagePreview(item)),
-                                  ],
-                                );
-                              })
-                              .toList(growable: false),
                         ),
             ),
           ],

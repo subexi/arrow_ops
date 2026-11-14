@@ -1,5 +1,6 @@
 import 'package:arrow_ops/features/customer/domain/customer.dart';
 import 'package:arrow_ops/features/customer/presentation/customer_page.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

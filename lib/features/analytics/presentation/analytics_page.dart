@@ -4,7 +4,13 @@ import 'dart:math' as math;
 
 import 'package:data_table_2/data_table_2.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as material show DataCell, DataRow;
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart'
+    as flutter_material
+    show Material, MaterialType;
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
@@ -419,6 +425,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
   };
   Set<String> _selectedBambooSpineRanges = const <String>{};
   _PeriodGranularity _selectedChartGranularity = _PeriodGranularity.month;
+  Set<String> _selectedChartMonthKeys = const <String>{};
   Set<String> _selectedChartQuarterKeys = const <String>{};
   Set<String> _selectedChartYearKeys = const <String>{};
   WareinsatzPuttFilter _selectedChartPuttFilter = WareinsatzPuttFilter.all;
@@ -584,6 +591,15 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     _selectedChartYearKeys = _selectedChartYearKeys
         .where(yearKeys.contains)
         .toSet();
+
+    final monthKeysForYear = _availableMonthKeysForChartYear(
+      _orders,
+      _selectedChartYearKeys,
+    );
+    _selectedChartMonthKeys = _selectedChartMonthKeys
+        .where(monthKeysForYear.contains)
+        .toSet();
+
     final quarterKeysForYear = _availableQuarterKeysForChartYear(
       _orders,
       _selectedChartYearKeys,
@@ -795,6 +811,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       catalogueItems: _catalogueItems,
       puttFilter: _selectedChartPuttFilter,
       granularity: _selectedChartGranularity,
+      selectedMonthKeys: _selectedChartMonthKeys,
       selectedQuarterKeys: _selectedChartQuarterKeys,
       selectedYearKeys: _selectedChartYearKeys,
       reportScope: selectedReport.scope,
@@ -961,6 +978,16 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                         _chartYearFilterButton(_availableYearKeys(_orders)),
                       ],
                       if (_selectedChartGranularity ==
+                          _PeriodGranularity.month) ...[
+                        const SizedBox(width: 12),
+                        _chartMonthFilterButton(
+                          _availableMonthKeysForChartYear(
+                            _orders,
+                            _selectedChartYearKeys,
+                          ),
+                        ),
+                      ],
+                      if (_selectedChartGranularity ==
                           _PeriodGranularity.quarter) ...[
                         const SizedBox(width: 12),
                         _chartQuarterFilterButton(
@@ -1011,9 +1038,21 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                   runSpacing: 8,
                   children: [
                     _summaryChip(
-                      'Anzahl Verkaeufe',
+                      'Anzahl Auftraege (Verkaeufe)',
                       '${chartFilterContext.orderById.length}',
                     ),
+                    if (_selectedChartGranularity == _PeriodGranularity.month &&
+                        _selectedChartMonthKeys.isNotEmpty)
+                      _summaryChip('Monate', () {
+                        final sorted = _selectedChartMonthKeys.toList(
+                          growable: false,
+                        )..sort((a, b) => b.compareTo(a));
+                        if (sorted.length <= 3) {
+                          return sorted.join(', ');
+                        }
+                        final head = sorted.take(3).join(', ');
+                        return '$head, … (${sorted.length})';
+                      }()),
                     _summaryChip(
                       'Gefilterte Positionen',
                       '${chartFilterContext.filteredItems.length}',
@@ -1259,6 +1298,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     final revenueByPeriod = <String, double>{};
     final cogsByPeriod = <String, double>{};
     final labelByPeriod = <String, String>{};
+    final orderIdsByPeriod = <String, Set<String>>{};
 
     for (final item in context.filteredItems) {
       final order = orderById[item.ioOrderId];
@@ -1310,6 +1350,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         ifAbsent: () => netCogsEur,
       );
       labelByPeriod.putIfAbsent(periodKey, () => periodLabel);
+      orderIdsByPeriod.putIfAbsent(periodKey, () => <String>{}).add(order.oId);
     }
 
     if (revenueByPeriod.isEmpty) {
@@ -1325,6 +1366,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
             periodLabel: labelByPeriod[key] ?? key,
             netRevenueEur: revenueByPeriod[key] ?? 0,
             netCogsEur: cogsByPeriod[key] ?? 0,
+            orderCount: orderIdsByPeriod[key]?.length ?? 0,
           ),
         )
         .toList(growable: false);
@@ -1699,6 +1741,13 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                                                 context,
                                               ).textTheme.labelMedium,
                                             ),
+                                            Text(
+                                              '${buckets[index].orderCount} Auftraege',
+                                              textAlign: TextAlign.center,
+                                              style: Theme.of(
+                                                context,
+                                              ).textTheme.labelSmall,
+                                            ),
                                           ],
                                         ],
                                       ),
@@ -1864,19 +1913,23 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         padding: const EdgeInsets.all(12),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final isNarrow = constraints.maxWidth < 1000;
+            final isCompactHeight = constraints.maxHeight < 340;
+            final isNarrow = constraints.maxWidth < 1000 || isCompactHeight;
+            final narrowPieHeightFactor = isCompactHeight ? 0.32 : 0.42;
+            final narrowPieMinSize = isCompactHeight ? 40.0 : 48.0;
+            final narrowPieMaxSize = isCompactHeight ? 170.0 : 220.0;
             final maxPieHeight = isNarrow
-                ? constraints.maxHeight * 0.42
+                ? constraints.maxHeight * narrowPieHeightFactor
                 : constraints.maxHeight - 24;
             final maxPieWidth = isNarrow
                 ? constraints.maxWidth - 24
                 : constraints.maxWidth * 0.28;
             final pieSize = math
                 .min(maxPieHeight, maxPieWidth)
-                .clamp(48.0, 220.0)
+                .clamp(narrowPieMinSize, narrowPieMaxSize)
                 .toDouble();
             final pieWidget = Align(
-              alignment: Alignment.centerLeft,
+              alignment: isNarrow ? Alignment.center : Alignment.centerLeft,
               child: SizedBox(
                 width: pieSize,
                 height: pieSize,
@@ -1889,8 +1942,8 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
               ),
             );
 
-            final legendWidget = Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            final legendWidget = ListView(
+              padding: EdgeInsets.zero,
               children: [
                 Text(
                   'Verteilung Netto-Umsatz nach Land (${_chartGranularityLabel(granularity)})',
@@ -1902,10 +1955,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 8),
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: buckets.length,
-                    itemBuilder: (context, index) {
+                for (var index = 0; index < buckets.length; index++)
+                  Builder(
+                    builder: (context) {
                       final bucket = buckets[index];
                       final color =
                           _countryPiePalette[index % _countryPiePalette.length];
@@ -1951,7 +2003,6 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                       );
                     },
                   ),
-                ),
               ],
             );
 
@@ -1959,7 +2010,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
               return Column(
                 children: [
                   pieWidget,
-                  const SizedBox(height: 10),
+                  SizedBox(height: isCompactHeight ? 6 : 10),
                   Expanded(child: legendWidget),
                 ],
               );
@@ -2122,6 +2173,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     required List<ItemCatalogueRow> catalogueItems,
     required WareinsatzPuttFilter puttFilter,
     required _PeriodGranularity granularity,
+    required Set<String> selectedMonthKeys,
     required Set<String> selectedQuarterKeys,
     required Set<String> selectedYearKeys,
     required _NetValueReportScope reportScope,
@@ -2146,6 +2198,14 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         final quarterKey = '${delivery.year}-Q$quarter';
         if (selectedQuarterKeys.isNotEmpty &&
             !selectedQuarterKeys.contains(quarterKey)) {
+          continue;
+        }
+      }
+      if (granularity == _PeriodGranularity.month) {
+        final monthKey =
+            '${delivery.year}-${delivery.month.toString().padLeft(2, '0')}';
+        if (selectedMonthKeys.isNotEmpty &&
+            !selectedMonthKeys.contains(monthKey)) {
           continue;
         }
       }
@@ -3246,7 +3306,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                         ),
                         SizedBox(
                           height: diagnosticsTableMaxHeight,
-                          child: DataTable2(
+                          child: flutter_material.Material(
+                            type: flutter_material.MaterialType.transparency,
+                            child: DataTable2(
                             minWidth: 1250,
                             fixedTopRows: 1,
                             headingRowHeight: 68,
@@ -3364,37 +3426,38 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                             ],
                             rows: [
                               for (final contribution in orderNetContributions)
-                                DataRow(
+                                material.DataRow(
                                   cells: [
-                                    DataCell(Text(contribution.orderId)),
-                                    DataCell(Text(contribution.deliveryDate)),
-                                    DataCell(Text(contribution.orderDate)),
-                                    DataCell(Text(contribution.currency)),
-                                    DataCell(
+                                    material.DataCell(Text(contribution.orderId)),
+                                    material.DataCell(Text(contribution.deliveryDate)),
+                                    material.DataCell(Text(contribution.orderDate)),
+                                    material.DataCell(Text(contribution.currency)),
+                                    material.DataCell(
                                       Text(_formatMoney(contribution.fxToEur)),
                                     ),
-                                    DataCell(
+                                    material.DataCell(
                                       Text(
                                         _formatMoney(
                                           contribution.priceBasisValue,
                                         ),
                                       ),
                                     ),
-                                    DataCell(
+                                    material.DataCell(
                                       Text(_formatMoney(contribution.vatRate)),
                                     ),
-                                    DataCell(
+                                    material.DataCell(
                                       Text(contribution.itemCount.toString()),
                                     ),
-                                    DataCell(
+                                    material.DataCell(
                                       Text(
                                         _formatMoney(contribution.netSalesEur),
                                       ),
                                     ),
-                                    DataCell(Text(contribution.hint)),
+                                    material.DataCell(Text(contribution.hint)),
                                   ],
                                 ),
                             ],
+                          ),
                           ),
                         ),
                       ],
@@ -3445,28 +3508,30 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                             'Keine Daten fuer den ausgewaehlten Zeitraum.',
                           ),
                         )
-                      : DataTable2(
-                          minWidth: showFinancialColumns ? 1450 : 1050,
-                          fixedTopRows: 1,
-                          headingRowHeight: 68,
-                          headingRowColor: WidgetStateProperty.resolveWith(
-                            (_) => Theme.of(
-                              context,
-                            ).colorScheme.surfaceContainerHighest,
-                          ),
-                          columnSpacing: 14,
-                          horizontalMargin: 10,
-                          headingTextStyle: Theme.of(context)
-                              .textTheme
-                              .labelMedium
-                              ?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 12,
-                                height: 1.2,
-                              ),
-                          sortColumnIndex: effectiveSortColumnIndex,
-                          sortAscending: _tableSortAscending,
-                          columns: [
+                      : flutter_material.Material(
+                          type: flutter_material.MaterialType.transparency,
+                          child: DataTable2(
+                            minWidth: showFinancialColumns ? 1450 : 1050,
+                            fixedTopRows: 1,
+                            headingRowHeight: 68,
+                            headingRowColor: WidgetStateProperty.resolveWith(
+                              (_) => Theme.of(
+                                context,
+                              ).colorScheme.surfaceContainerHighest,
+                            ),
+                            columnSpacing: 14,
+                            horizontalMargin: 10,
+                            headingTextStyle: Theme.of(context)
+                                .textTheme
+                                .labelMedium
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 12,
+                                  height: 1.2,
+                                ),
+                            sortColumnIndex: effectiveSortColumnIndex,
+                            sortAscending: _tableSortAscending,
+                            columns: [
                             DataColumn2(
                               label: const Text(
                                 'Bezeichnung',
@@ -3609,63 +3674,64 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                               ),
                             ],
                           ],
-                          rows: [
-                            for (final row in rows)
-                              DataRow(
-                                cells: [
-                                  DataCell(Text(row.bezeichnung)),
-                                  DataCell(
-                                    Tooltip(
-                                      message: row.beschreibung,
-                                      child: Text(
-                                        _truncateBeschreibung(row.beschreibung),
-                                        overflow: TextOverflow.ellipsis,
-                                        maxLines: 1,
-                                      ),
-                                    ),
-                                  ),
-                                  if (showMengeOhneBomColumn)
-                                    DataCell(
-                                      Text(
-                                        _formatQuantity(
-                                          _displayMengeOhneBom(row),
+                            rows: [
+                              for (final row in rows)
+                                material.DataRow(
+                                  cells: [
+                                    material.DataCell(Text(row.bezeichnung)),
+                                    material.DataCell(
+                                      Tooltip(
+                                        message: row.beschreibung,
+                                        child: Text(
+                                          _truncateBeschreibung(row.beschreibung),
+                                          overflow: TextOverflow.ellipsis,
+                                          maxLines: 1,
                                         ),
                                       ),
                                     ),
-                                  if (showBomMengeColumn)
-                                    DataCell(
-                                      Text(
-                                        _formatQuantity(_displayBomMenge(row)),
+                                    if (showMengeOhneBomColumn)
+                                      material.DataCell(
+                                        Text(
+                                          _formatQuantity(
+                                            _displayMengeOhneBom(row),
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                  if (showGesamtmengeColumn)
-                                    DataCell(
-                                      Text(_formatQuantity(row.totalQuantity)),
-                                    ),
-                                  if (showFinancialColumns) ...[
-                                    DataCell(
-                                      Text(_formatMoney(row.purchasePriceEur)),
-                                    ),
-                                    DataCell(
-                                      Text(_formatMoney(row.soldValueEur)),
-                                    ),
-                                    DataCell(
-                                      Text(_formatMoney(row.soldNetValueEur)),
-                                    ),
-                                    DataCell(
-                                      Text(
-                                        _selectedMarginDisplay ==
-                                                _MarginDisplay.percent
-                                            ? _formatPercent(
-                                                row.soldMarginPercent,
-                                              )
-                                            : _formatMoney(row.soldMarginEur),
+                                    if (showBomMengeColumn)
+                                      material.DataCell(
+                                        Text(
+                                          _formatQuantity(_displayBomMenge(row)),
+                                        ),
                                       ),
-                                    ),
+                                    if (showGesamtmengeColumn)
+                                      material.DataCell(
+                                        Text(_formatQuantity(row.totalQuantity)),
+                                      ),
+                                    if (showFinancialColumns) ...[
+                                      material.DataCell(
+                                        Text(_formatMoney(row.purchasePriceEur)),
+                                      ),
+                                      material.DataCell(
+                                        Text(_formatMoney(row.soldValueEur)),
+                                      ),
+                                      material.DataCell(
+                                        Text(_formatMoney(row.soldNetValueEur)),
+                                      ),
+                                      material.DataCell(
+                                        Text(
+                                          _selectedMarginDisplay ==
+                                                  _MarginDisplay.percent
+                                              ? _formatPercent(
+                                                  row.soldMarginPercent,
+                                                )
+                                              : _formatMoney(row.soldMarginEur),
+                                        ),
+                                      ),
+                                    ],
                                   ],
-                                ],
-                              ),
-                          ],
+                                ),
+                            ],
+                          ),
                         ),
                 ),
               ],
@@ -3726,6 +3792,28 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
           ? null
           : () => _showChartQuarterFilterDialog(values),
       icon: const Icon(Icons.view_module_outlined),
+      label: Text(label),
+    );
+  }
+
+  Widget _chartMonthFilterButton(List<String> values) {
+    final hasSelection = _selectedChartMonthKeys.isNotEmpty;
+    final allSelected =
+        hasSelection &&
+        values.isNotEmpty &&
+        _selectedChartMonthKeys.length == values.length &&
+        _selectedChartMonthKeys.containsAll(values);
+    final label = hasSelection
+        ? (allSelected
+              ? 'Monate (alle)'
+              : 'Monate (${_selectedChartMonthKeys.length})')
+        : 'Monate (alle)';
+
+    return OutlinedButton.icon(
+      onPressed: values.isEmpty
+          ? null
+          : () => _showChartMonthFilterDialog(values),
+      icon: const Icon(Icons.calendar_month_outlined),
       label: Text(label),
     );
   }
@@ -3890,6 +3978,92 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
 
     setState(() {
       _selectedChartYearKeys = result;
+      _ensureChartPeriodDefaults();
+    });
+  }
+
+  Future<void> _showChartMonthFilterDialog(List<String> values) async {
+    final workingSelection = Set<String>.from(_selectedChartMonthKeys);
+
+    final result = await showDialog<Set<String>>(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Monate filtern'),
+              content: SizedBox(
+                width: 420,
+                child: values.isEmpty
+                    ? const Text('Keine Monate vorhanden.')
+                    : ListView(
+                        shrinkWrap: true,
+                        children: [
+                          for (final month in values)
+                            CheckboxListTile(
+                              value: workingSelection.contains(month),
+                              title: Text(month),
+                              controlAffinity: ListTileControlAffinity.leading,
+                              onChanged: (checked) {
+                                setDialogState(() {
+                                  if (checked == true) {
+                                    workingSelection.add(month);
+                                  } else {
+                                    workingSelection.remove(month);
+                                  }
+                                });
+                              },
+                            ),
+                        ],
+                      ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () =>
+                      Navigator.of(context).pop(_selectedChartMonthKeys),
+                  child: const Text('Abbrechen'),
+                ),
+                TextButton(
+                  onPressed: () {
+                    setDialogState(() {
+                      workingSelection
+                        ..clear()
+                        ..addAll(values.take(12));
+                    });
+                  },
+                  child: const Text('Letzte 12 Monate'),
+                ),
+                TextButton(
+                  onPressed: () {
+                    setDialogState(() {
+                      workingSelection
+                        ..clear()
+                        ..addAll(values);
+                    });
+                  },
+                  child: const Text('Alle auswaehlen'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(<String>{}),
+                  child: const Text('Alle abwaehlen'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(workingSelection),
+                  child: const Text('Uebernehmen'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (!mounted || result == null) {
+      return;
+    }
+
+    setState(() {
+      _selectedChartMonthKeys = result;
       _ensureChartPeriodDefaults();
     });
   }
@@ -4122,6 +4296,23 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         .where(
           (quarterKey) =>
               yearKeys.any((yearKey) => quarterKey.startsWith('$yearKey-')),
+        )
+        .toList(growable: false);
+  }
+
+  List<String> _availableMonthKeysForChartYear(
+    List<OrderRow> orders,
+    Set<String> yearKeys,
+  ) {
+    final allMonthKeys = _availableMonthKeys(orders);
+    if (yearKeys.isEmpty) {
+      return allMonthKeys;
+    }
+
+    return allMonthKeys
+        .where(
+          (monthKey) =>
+              yearKeys.any((yearKey) => monthKey.startsWith('$yearKey-')),
         )
         .toList(growable: false);
   }
@@ -5001,11 +5192,13 @@ class _NetValueBucket {
     required this.periodLabel,
     required this.netRevenueEur,
     required this.netCogsEur,
+    required this.orderCount,
   });
 
   final String periodLabel;
   final double netRevenueEur;
   final double netCogsEur;
+  final int orderCount;
   double get grossProfitEur => netRevenueEur - netCogsEur;
 }
 

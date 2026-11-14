@@ -3,7 +3,11 @@ import 'dart:typed_data';
 
 import 'package:data_table_2/data_table_2.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' show DataCell, DataRow;
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as flutter_material show Material, MaterialType;
+import 'package:material_ui/material_ui.dart' hide DataCell, DataColumn, DataRow;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:path/path.dart' as p;
@@ -1906,36 +1910,38 @@ class _OrderPageState extends State<OrderPage> {
             Expanded(
               child: sorted.isEmpty
                   ? const Center(child: Text('Keine Bestellungen vorhanden.'))
-                  : DataTable2(
-                      showCheckboxColumn: false,
-                      sortColumnIndex: _orderSortColumnIndex,
-                      sortAscending: _orderSortAscending,
-                      scrollController: _ordersVerticalController,
-                      horizontalScrollController: _ordersHorizontalController,
-                      isVerticalScrollBarVisible: true,
-                      isHorizontalScrollBarVisible: true,
-                      fixedTopRows: 1,
-                      fixedLeftColumns: 3,
-                      headingRowHeight: 64,
-                      headingRowColor: WidgetStateProperty.resolveWith(
-                        (_) => Theme.of(
-                          context,
-                        ).colorScheme.surfaceContainerHighest,
-                      ),
-                      headingTextStyle: Theme.of(context).textTheme.labelLarge
-                          ?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
-                            color: Theme.of(context).colorScheme.onSurface,
-                          ),
-                      border: TableBorder(
-                        horizontalInside: BorderSide(
-                          color: Theme.of(context).dividerColor,
-                          width: 0.6,
+                  : flutter_material.Material(
+                      type: flutter_material.MaterialType.transparency,
+                      child: DataTable2(
+                        showCheckboxColumn: false,
+                        sortColumnIndex: _orderSortColumnIndex,
+                        sortAscending: _orderSortAscending,
+                        scrollController: _ordersVerticalController,
+                        horizontalScrollController: _ordersHorizontalController,
+                        isVerticalScrollBarVisible: true,
+                        isHorizontalScrollBarVisible: true,
+                        fixedTopRows: 1,
+                        fixedLeftColumns: 3,
+                        headingRowHeight: 64,
+                        headingRowColor: WidgetStateProperty.resolveWith(
+                          (_) => Theme.of(
+                            context,
+                          ).colorScheme.surfaceContainerHighest,
                         ),
-                      ),
-                      minWidth: showNetEurColumn ? 3550 : 3400,
-                      columns: [
+                        headingTextStyle: Theme.of(context).textTheme.labelLarge
+                            ?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                              color: Theme.of(context).colorScheme.onSurface,
+                            ),
+                        border: TableBorder(
+                          horizontalInside: BorderSide(
+                            color: Theme.of(context).dividerColor,
+                            width: 0.6,
+                          ),
+                        ),
+                        minWidth: showNetEurColumn ? 3550 : 3400,
+                        columns: [
                         DataColumn2(
                           label: const Text('Auftrags-ID'),
                           onSort: _onOrderSort,
@@ -2046,8 +2052,8 @@ class _OrderPageState extends State<OrderPage> {
                           label: Text('Status'),
                           fixedWidth: 160,
                         ),
-                      ],
-                      rows: sorted
+                        ],
+                        rows: sorted
                           .map((order) {
                             final selected = order.oId == _selectedOrderId;
                             final hasDeliveryDate = order.oDelivery
@@ -2310,6 +2316,7 @@ class _OrderPageState extends State<OrderPage> {
                             );
                           })
                           .toList(growable: false),
+                      ),
                     ),
             ),
           ],
@@ -2372,35 +2379,37 @@ class _OrderPageState extends State<OrderPage> {
                     )
                   : _items.isEmpty
                   ? const Center(child: Text('Keine Positionen vorhanden.'))
-                  : DataTable2(
-                      showCheckboxColumn: false,
-                      scrollController: _itemsVerticalController,
-                      horizontalScrollController: _itemsHorizontalController,
-                      isVerticalScrollBarVisible: true,
-                      isHorizontalScrollBarVisible: true,
-                      fixedTopRows: 1,
-                      columnSpacing: 10,
-                      horizontalMargin: 8,
-                      headingRowHeight: 56,
-                      headingRowColor: WidgetStateProperty.resolveWith(
-                        (_) => Theme.of(
-                          context,
-                        ).colorScheme.surfaceContainerHighest,
-                      ),
-                      headingTextStyle: Theme.of(context).textTheme.labelLarge
-                          ?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
-                            color: Theme.of(context).colorScheme.onSurface,
-                          ),
-                      border: TableBorder(
-                        horizontalInside: BorderSide(
-                          color: Theme.of(context).dividerColor,
-                          width: 0.6,
+                  : flutter_material.Material(
+                      type: flutter_material.MaterialType.transparency,
+                      child: DataTable2(
+                        showCheckboxColumn: false,
+                        scrollController: _itemsVerticalController,
+                        horizontalScrollController: _itemsHorizontalController,
+                        isVerticalScrollBarVisible: true,
+                        isHorizontalScrollBarVisible: true,
+                        fixedTopRows: 1,
+                        columnSpacing: 10,
+                        horizontalMargin: 8,
+                        headingRowHeight: 56,
+                        headingRowColor: WidgetStateProperty.resolveWith(
+                          (_) => Theme.of(
+                            context,
+                          ).colorScheme.surfaceContainerHighest,
                         ),
-                      ),
-                      minWidth: 2000,
-                      columns: [
+                        headingTextStyle: Theme.of(context).textTheme.labelLarge
+                            ?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                              color: Theme.of(context).colorScheme.onSurface,
+                            ),
+                        border: TableBorder(
+                          horizontalInside: BorderSide(
+                            color: Theme.of(context).dividerColor,
+                            width: 0.6,
+                          ),
+                        ),
+                        minWidth: 2000,
+                        columns: [
                         const DataColumn2(
                           label: Tooltip(
                             message: 'Position auswählen',
@@ -2459,8 +2468,8 @@ class _OrderPageState extends State<OrderPage> {
                           label: Text('Nachlieferung'),
                           fixedWidth: 138,
                         ),
-                      ],
-                      rows: _items
+                        ],
+                        rows: _items
                           .map((item) {
                             final itemSelectionKey = _itemSelectionKey(item);
                             final isSelected =
@@ -2625,6 +2634,7 @@ class _OrderPageState extends State<OrderPage> {
                             );
                           })
                           .toList(growable: false),
+                      ),
                     ),
             ),
           ],

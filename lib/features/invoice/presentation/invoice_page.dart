@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -17,7 +17,33 @@ import '../data/invoice_document_build_service.dart';
 import '../data/invoice_pdf_service.dart';
 
 class InvoicePage extends StatefulWidget {
-  const InvoicePage({super.key});
+  const InvoicePage({
+    super.key,
+    this.orderRepository,
+    this.customerRepository,
+    this.documentBuilder,
+    this.pdfService,
+    this.sharedPreferencesLoader,
+    this.documentsDirectoryLoader,
+    this.exportTargetPathPicker,
+    this.pdfWriter,
+  });
+
+  final OrderRepository? orderRepository;
+  final CustomerRepository? customerRepository;
+  final InvoiceDocumentBuildService? documentBuilder;
+  final InvoicePdfService? pdfService;
+  final Future<SharedPreferences> Function()? sharedPreferencesLoader;
+  final Future<Directory> Function()? documentsDirectoryLoader;
+  final Future<String?> Function({
+    required String fileName,
+    required InvoiceDocumentKind documentKind,
+  })? exportTargetPathPicker;
+  final Future<String> Function({
+    required List<int> bytes,
+    required String preferredPath,
+    required String fileName,
+  })? pdfWriter;
 
   @override
   State<InvoicePage> createState() => _InvoicePageState();
@@ -30,8 +56,8 @@ class _InvoicePageState extends State<InvoicePage> {
     'Versand erfolgt nach Zahlungseingang per Banküberweisung',
     'We deliver after having received the payment',
     'We deliver after having received the payment via bank transfer',
-    'Zur Beachtung bei Benutzung des Arrow-Fix:\nSchaftdurchmesser vor Bearbeitung prüfen und ggf. durch Schleifen anpassen\nWenn Schaftdurchmesser zu groß ist, kann durch die entstehende Reibungswärme das Werkzeug Schaden nehmen',
-    'Important notes when using the Arrow-Fix:\nCheck the shank diameter before machining and adjust it by grinding if necessary.\nIf the shank diameter is too large, the resulting frictional heat may damage the tool.',
+    'Zur Beachtung bei Benutzung von 3-D gedruckten Werkzeugen:\nSchaftdurchmesser vor Bearbeitung prüfen und ggf. durch Schleifen anpassen\nWenn Schaftdurchmesser zu groß ist, kann durch die entstehende Reibungswärme das Werkzeug Schaden nehmen',
+    'Important notes when using 3-D printed tools:\nCheck the shank diameter before machining and adjust it by grinding if necessary.\nIf the shank diameter is too large, the resulting frictional heat may damage the tool.',
   ];
   static const InvoiceSellerProfile _fixedSellerProfile = InvoiceSellerProfile(
     company: 'Arrow-Engineering UG',
@@ -45,10 +71,12 @@ class _InvoicePageState extends State<InvoicePage> {
     web: 'www.arrow-fix.com',
   );
 
-  final _orderRepository = const OrderRepository();
-  final _customerRepository = const CustomerRepository();
-  final _documentBuilder = InvoiceDocumentBuildService();
-  final _pdfService = const InvoicePdfService();
+  late final OrderRepository _orderRepository;
+  late final CustomerRepository _customerRepository;
+  late final InvoiceDocumentBuildService _documentBuilder;
+  late final InvoicePdfService _pdfService;
+  late final Future<SharedPreferences> Function() _sharedPreferencesLoader;
+  late final Future<Directory> Function() _documentsDirectoryLoader;
 
   final _invoiceNoteController = TextEditingController();
   final _documentDateController = TextEditingController();
@@ -63,6 +91,7 @@ class _InvoicePageState extends State<InvoicePage> {
   InvoiceDocumentKind _selectedDocumentKind = InvoiceDocumentKind.invoice;
   InvoiceDocumentKind? _previewDocumentKind;
   bool _isProforma = false;
+  bool _includeHtsCodeInDescription = false;
 
   bool _loadingOrders = true;
   bool _buildingPreview = false;
@@ -74,15 +103,28 @@ class _InvoicePageState extends State<InvoicePage> {
   @override
   void initState() {
     super.initState();
+    _orderRepository = widget.orderRepository ?? const OrderRepository();
+    _customerRepository = widget.customerRepository ?? const CustomerRepository();
+    _documentBuilder = widget.documentBuilder ?? InvoiceDocumentBuildService();
+    _pdfService = widget.pdfService ?? const InvoicePdfService();
+    _sharedPreferencesLoader =
+        widget.sharedPreferencesLoader ?? SharedPreferences.getInstance;
+    _documentsDirectoryLoader =
+        widget.documentsDirectoryLoader ?? getApplicationDocumentsDirectory;
     _documentDateController.text = _todayIsoDate();
     _loadRememberedExportDirectory();
     _loadOrders();
   }
 
   Future<void> _loadRememberedExportDirectory() async {
-    final prefs = await SharedPreferences.getInstance();
-    final savedDirectory = prefs.getString(_lastExportDirectoryKey)?.trim();
-    final docsDir = await getApplicationDocumentsDirectory();
+    String? savedDirectory;
+    try {
+      final prefs = await _sharedPreferencesLoader();
+      savedDirectory = prefs.getString(_lastExportDirectoryKey)?.trim();
+    } catch (_) {
+      savedDirectory = null;
+    }
+    final docsDir = await _documentsDirectoryLoader();
     final fallbackDirectory = p.join(docsDir.path, 'pdf_exports');
     if (!mounted) {
       return;
@@ -474,12 +516,22 @@ class _InvoicePageState extends State<InvoicePage> {
     });
 
     try {
-      final bytes = await _pdfService.generatePdfBytes(preview);
-      final fileName = _pdfService.buildDefaultFileName(preview);
-      final targetPath = await _pickExportTargetPath(
-        fileName: fileName,
-        documentKind: kind,
+      final bytes = await _pdfService.generatePdfBytes(
+        preview,
+        includeHtsCodeInDescription:
+            kind == InvoiceDocumentKind.invoice &&
+            _includeHtsCodeInDescription,
       );
+      final fileName = _pdfService.buildDefaultFileName(preview);
+      final targetPath =
+          await (widget.exportTargetPathPicker?.call(
+            fileName: fileName,
+            documentKind: kind,
+          ) ??
+              _pickExportTargetPath(
+                fileName: fileName,
+                documentKind: kind,
+              ));
       if (targetPath == null || targetPath.trim().isEmpty) {
         if (!mounted) {
           return;
@@ -492,11 +544,17 @@ class _InvoicePageState extends State<InvoicePage> {
         return;
       }
 
-      final savedPath = await _writePdfWithFallback(
-        bytes: bytes,
-        preferredPath: targetPath,
-        fileName: fileName,
-      );
+      final savedPath =
+          await (widget.pdfWriter?.call(
+            bytes: bytes,
+            preferredPath: targetPath,
+            fileName: fileName,
+          ) ??
+              _writePdfWithFallback(
+                bytes: bytes,
+                preferredPath: targetPath,
+                fileName: fileName,
+              ));
       await _saveLastExportDirectory(savedPath);
 
       if (!mounted) {
@@ -541,13 +599,17 @@ class _InvoicePageState extends State<InvoicePage> {
   }
 
   Future<String> _resolveInitialExportDirectory() async {
-    final prefs = await SharedPreferences.getInstance();
-    final savedDirectory = prefs.getString(_lastExportDirectoryKey)?.trim();
-    if (savedDirectory != null && savedDirectory.isNotEmpty) {
-      final savedDir = Directory(savedDirectory);
-      if (await savedDir.exists()) {
-        return savedDirectory;
+    try {
+      final prefs = await _sharedPreferencesLoader();
+      final savedDirectory = prefs.getString(_lastExportDirectoryKey)?.trim();
+      if (savedDirectory != null && savedDirectory.isNotEmpty) {
+        final savedDir = Directory(savedDirectory);
+        if (await savedDir.exists()) {
+          return savedDirectory;
+        }
       }
+    } catch (_) {
+      // Ignore persisted-directory lookup failures and use fallback.
     }
     return _ensureFallbackExportDirectory();
   }
@@ -567,8 +629,12 @@ class _InvoicePageState extends State<InvoicePage> {
       return;
     }
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_lastExportDirectoryKey, normalizedDirectory);
+    try {
+      final prefs = await _sharedPreferencesLoader();
+      await prefs.setString(_lastExportDirectoryKey, normalizedDirectory);
+    } catch (_) {
+      // Persisting export folder is best-effort only.
+    }
     if (!mounted) {
       return;
     }
@@ -612,7 +678,7 @@ class _InvoicePageState extends State<InvoicePage> {
   }
 
   Future<String> _ensureFallbackExportDirectory() async {
-    final docsDir = await getApplicationDocumentsDirectory();
+    final docsDir = await _documentsDirectoryLoader();
     final fallbackDirectory = Directory(p.join(docsDir.path, 'pdf_exports'));
     await fallbackDirectory.create(recursive: true);
     return fallbackDirectory.path;
@@ -634,8 +700,12 @@ class _InvoicePageState extends State<InvoicePage> {
   }
 
   Future<void> _resetLastExportDirectory() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_lastExportDirectoryKey);
+    try {
+      final prefs = await _sharedPreferencesLoader();
+      await prefs.remove(_lastExportDirectoryKey);
+    } catch (_) {
+      // Reset still clears current in-memory state below.
+    }
     if (!mounted) {
       return;
     }
@@ -652,7 +722,7 @@ class _InvoicePageState extends State<InvoicePage> {
 
   Future<void> _openExportDirectoryInFinder() async {
     final configuredDirectory = _rememberedExportDirectory?.trim() ?? '';
-    final fallbackDirectory = (await getApplicationDocumentsDirectory()).path;
+    final fallbackDirectory = (await _documentsDirectoryLoader()).path;
     final directory = configuredDirectory.isEmpty
         ? fallbackDirectory
         : configuredDirectory;
@@ -973,6 +1043,7 @@ class _InvoicePageState extends State<InvoicePage> {
                       _selectedDocumentKind = selected;
                       if (selected == InvoiceDocumentKind.packingList) {
                         _invoiceNoteController.clear();
+                        _includeHtsCodeInDescription = false;
                       }
                     });
                     await _buildPreview(documentKind: selected);
@@ -1011,6 +1082,20 @@ class _InvoicePageState extends State<InvoicePage> {
               ),
             ],
           ),
+          if (_selectedDocumentKind == InvoiceDocumentKind.invoice) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: 520,
+              child: HtsCodeDescriptionOptionTile(
+                value: _includeHtsCodeInDescription,
+                onChanged: (value) {
+                  setState(() {
+                    _includeHtsCodeInDescription = value;
+                  });
+                },
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           _buildExportDirectoryControls(),
           const SizedBox(height: 8),
@@ -1596,6 +1681,36 @@ class _InvoicePageState extends State<InvoicePage> {
     _invoiceNoteController.text = next;
     _invoiceNoteController.selection = TextSelection.collapsed(
       offset: next.length,
+    );
+  }
+}
+
+class HtsCodeDescriptionOptionTile extends StatelessWidget {
+  const HtsCodeDescriptionOptionTile({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return CheckboxListTile(
+      contentPadding: EdgeInsets.zero,
+      value: value,
+      onChanged: (nextValue) {
+        if (nextValue == null) {
+          return;
+        }
+        onChanged(nextValue);
+      },
+      title: const Text('HTS-Code in Positionsbeschreibung anzeigen'),
+      subtitle: const Text(
+        'Erste Zeile pro Position: "HTS-Code: ..." / "HTS Code: ..."',
+      ),
+      controlAffinity: ListTileControlAffinity.leading,
     );
   }
 }

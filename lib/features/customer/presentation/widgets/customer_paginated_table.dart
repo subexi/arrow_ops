@@ -1,7 +1,15 @@
 import 'package:data_table_2/data_table_2.dart';
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart'
+    show DataCell, DataColumn, DataRow, DataTableSource;
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart'
+    as flutter_material
+    show Material, MaterialType;
 import 'package:flutter/services.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart'
+    hide DataCell, DataColumn, DataRow, DataTableSource;
 
 import '../../domain/customer.dart';
 import '../customer_country_display.dart';
@@ -67,24 +75,26 @@ class _CustomerPaginatedTableState extends State<CustomerPaginatedTable> {
 
   @override
   Widget build(BuildContext context) {
-    return PaginatedDataTable2(
-      sortColumnIndex: widget.sortColumnIndex,
-      sortAscending: widget.sortAscending,
-      rowsPerPage: widget.rowsPerPage,
-      scrollController: _verticalScrollController,
-      horizontalScrollController: _horizontalScrollController,
-      isVerticalScrollBarVisible: true,
-      isHorizontalScrollBarVisible: true,
-      availableRowsPerPage: const [10, 25, 50],
-      onRowsPerPageChanged: (value) {
-        if (value != null) {
-          widget.onRowsPerPageChanged(value);
-        }
-      },
-      showFirstLastButtons: true,
-      showCheckboxColumn: false,
-      minWidth: 1200,
-      columns: [
+    return flutter_material.Material(
+      type: flutter_material.MaterialType.transparency,
+      child: PaginatedDataTable2(
+        sortColumnIndex: widget.sortColumnIndex,
+        sortAscending: widget.sortAscending,
+        rowsPerPage: widget.rowsPerPage,
+        scrollController: _verticalScrollController,
+        horizontalScrollController: _horizontalScrollController,
+        isVerticalScrollBarVisible: true,
+        isHorizontalScrollBarVisible: true,
+        availableRowsPerPage: const [10, 25, 50],
+        onRowsPerPageChanged: (value) {
+          if (value != null) {
+            widget.onRowsPerPageChanged(value);
+          }
+        },
+        showFirstLastButtons: true,
+        showCheckboxColumn: false,
+        minWidth: 1200,
+        columns: [
         DataColumn(
           label: const Text('ID'),
           onSort: widget.onSort,
@@ -121,26 +131,27 @@ class _CustomerPaginatedTableState extends State<CustomerPaginatedTable> {
         ),
         const DataColumn(label: Text('Details')),
         const DataColumn(label: Text('Maps')),
-      ],
-      source: CustomerDataTableSource(
-        customers: widget.customers,
-        countryNameByCode: widget.countryNameByCode,
-        loading: widget.loading,
-        selectedCustomerId: widget.selectedCustomerId,
-        onSelectCustomer: widget.onSelectCustomer,
-        customerNetById: widget.customerNetById,
-        onOpenDetails: (customer) {
-          showCupertinoDialog<void>(
-            context: context,
-            builder: (context) => CustomerDetailDialog(
-              customer: customer,
-              countryNameByCode: widget.countryNameByCode,
-              onEdit: () => widget.onEditCustomer(customer),
-              onDelete: () => widget.onDeleteCustomer(customer),
-            ),
-          );
-        },
-        onOpenMap: widget.onOpenMap,
+        ],
+        source: CustomerDataTableSource(
+          customers: widget.customers,
+          countryNameByCode: widget.countryNameByCode,
+          loading: widget.loading,
+          selectedCustomerId: widget.selectedCustomerId,
+          onSelectCustomer: widget.onSelectCustomer,
+          customerNetById: widget.customerNetById,
+          onOpenDetails: (customer) {
+            showCupertinoDialog<void>(
+              context: context,
+              builder: (context) => CustomerDetailDialog(
+                customer: customer,
+                countryNameByCode: widget.countryNameByCode,
+                onEdit: () => widget.onEditCustomer(customer),
+                onDelete: () => widget.onDeleteCustomer(customer),
+              ),
+            );
+          },
+          onOpenMap: widget.onOpenMap,
+        ),
       ),
     );
   }
