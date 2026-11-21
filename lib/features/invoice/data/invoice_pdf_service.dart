@@ -28,8 +28,8 @@ class InvoicePdfService {
   static const double _totalsInnerGap = 8;
   static const double _totalsValueRightInset = 4;
   static const double _invoiceTableHeaderFontSize = 7.0;
-  static const double _invoiceTablePriceColumnWidth = 58;
-  static const double _invoiceTableArticleColumnWidth = 80;
+  static const double _invoiceTablePriceColumnWidth = 66;
+  static const double _invoiceTableArticleColumnWidth = 96;
   static const double _invoiceTableHtsColumnWidth = 62;
   static const double _invoiceTableWeightColumnWidth = 58;
   static const String _giroRecipient = 'Arrow-Engineering UG';
@@ -366,7 +366,7 @@ class InvoicePdfService {
   }
 
   String _sanitizeFileNameToken(String raw) {
-    final ascii = _replaceGermanChars(raw)
+    final ascii = _replaceLatinDiacritics(_replaceGermanChars(raw))
         .replaceAll('\u00A0', ' ')
         .replaceAll('\u2007', ' ')
         .replaceAll('\u202F', ' ')
@@ -384,7 +384,7 @@ class InvoicePdfService {
   }
 
   String _finalizePdfFileName(String raw) {
-    var value = raw.trim();
+    var value = _replaceLatinDiacritics(_replaceGermanChars(raw)).trim();
     if (value.isEmpty) {
       return 'document.pdf';
     }
@@ -428,6 +428,123 @@ class InvoicePdfService {
         .replaceAll('ö', 'oe')
         .replaceAll('ü', 'ue')
         .replaceAll('ß', 'ss');
+  }
+
+  String _replaceLatinDiacritics(String value) {
+    const replacements = <String, String>{
+      'Á': 'A',
+      'À': 'A',
+      'Â': 'A',
+      'Ã': 'A',
+      'Ā': 'A',
+      'Ă': 'A',
+      'Ą': 'A',
+      'Å': 'A',
+      'á': 'a',
+      'à': 'a',
+      'â': 'a',
+      'ã': 'a',
+      'ā': 'a',
+      'ă': 'a',
+      'ą': 'a',
+      'å': 'a',
+      'Ć': 'C',
+      'Č': 'C',
+      'Ç': 'C',
+      'ć': 'c',
+      'č': 'c',
+      'ç': 'c',
+      'Ď': 'D',
+      'Đ': 'D',
+      'ď': 'd',
+      'đ': 'd',
+      'É': 'E',
+      'È': 'E',
+      'Ê': 'E',
+      'Ë': 'E',
+      'Ē': 'E',
+      'Ė': 'E',
+      'Ę': 'E',
+      'Ě': 'E',
+      'é': 'e',
+      'è': 'e',
+      'ê': 'e',
+      'ë': 'e',
+      'ē': 'e',
+      'ė': 'e',
+      'ę': 'e',
+      'ě': 'e',
+      'Í': 'I',
+      'Ì': 'I',
+      'Î': 'I',
+      'Ï': 'I',
+      'Ī': 'I',
+      'í': 'i',
+      'ì': 'i',
+      'î': 'i',
+      'ï': 'i',
+      'ī': 'i',
+      'Ł': 'L',
+      'ł': 'l',
+      'Ń': 'N',
+      'Ñ': 'N',
+      'Ň': 'N',
+      'ń': 'n',
+      'ñ': 'n',
+      'ň': 'n',
+      'Ó': 'O',
+      'Ò': 'O',
+      'Ô': 'O',
+      'Õ': 'O',
+      'Ø': 'O',
+      'Ō': 'O',
+      'ó': 'o',
+      'ò': 'o',
+      'ô': 'o',
+      'õ': 'o',
+      'ø': 'o',
+      'ō': 'o',
+      'Ř': 'R',
+      'ř': 'r',
+      'Ś': 'S',
+      'Š': 'S',
+      'Ş': 'S',
+      'ś': 's',
+      'š': 's',
+      'ş': 's',
+      'Ť': 'T',
+      'ť': 't',
+      'Ú': 'U',
+      'Ù': 'U',
+      'Û': 'U',
+      'Ū': 'U',
+      'Ů': 'U',
+      'ú': 'u',
+      'ù': 'u',
+      'û': 'u',
+      'ū': 'u',
+      'ů': 'u',
+      'Ý': 'Y',
+      'Ÿ': 'Y',
+      'ý': 'y',
+      'ÿ': 'y',
+      'Ź': 'Z',
+      'Ž': 'Z',
+      'Ż': 'Z',
+      'ź': 'z',
+      'ž': 'z',
+      'ż': 'z',
+      'Æ': 'AE',
+      'æ': 'ae',
+      'Œ': 'OE',
+      'œ': 'oe',
+    };
+    final buffer = StringBuffer();
+    for (final rune in value.runes) {
+      final char = String.fromCharCode(rune);
+      buffer.write(replacements[char] ?? char);
+    }
+    return buffer.toString();
   }
 
   Future<pw.MemoryImage?> _loadLogoImage() async {
@@ -868,11 +985,17 @@ class InvoicePdfService {
     final isPackingList = data.documentKind == InvoiceDocumentKind.packingList;
     final showHtsColumn = _shouldShowPackingListHtsColumn(data);
     final showWeightColumn = showHtsColumn;
+    final singleWeightColumnIndex = showWeightColumn
+        ? 2 + (showHtsColumn ? 1 : 0)
+        : null;
+    final totalWeightColumnIndex = singleWeightColumnIndex != null
+        ? singleWeightColumnIndex + 1
+        : null;
     final showDiscountColumn =
         !isPackingList &&
         data.lines.any((line) => line.discountPercent.abs() > 0.0001);
     final descriptionColumnIndex =
-        2 + (showHtsColumn ? 1 : 0) + (showWeightColumn ? 1 : 0);
+        2 + (showHtsColumn ? 1 : 0) + (showWeightColumn ? 2 : 0);
     final quantityColumnIndex = descriptionColumnIndex + 1;
     final unitPriceColumnIndex = isPackingList ? null : quantityColumnIndex + 1;
     final discountColumnIndex = showDiscountColumn
@@ -903,6 +1026,11 @@ class InvoicePdfService {
             if (showHtsColumn)
               _valid(line.hts) ? _sanitizePdfText(line.hts) : '',
             if (showWeightColumn)
+              _formatPositionWeightInGram(
+                _singleWeightForPositionInGram(line),
+                useGerman,
+              ),
+            if (showWeightColumn)
               _formatPositionWeightInGram(line.weightInGram, useGerman),
             _sanitizePdfText(descriptionText, preserveLineBreaks: true),
             line.quantity.toString(),
@@ -926,6 +1054,12 @@ class InvoicePdfService {
     final cellAlignments = <int, pw.Alignment>{
       quantityColumnIndex: pw.Alignment.center,
     };
+    if (singleWeightColumnIndex != null) {
+      cellAlignments[singleWeightColumnIndex] = pw.Alignment.centerRight;
+    }
+    if (totalWeightColumnIndex != null) {
+      cellAlignments[totalWeightColumnIndex] = pw.Alignment.centerRight;
+    }
     if (unitPriceColumnIndex != null) {
       cellAlignments[unitPriceColumnIndex] = pw.Alignment.centerRight;
     }
@@ -941,8 +1075,12 @@ class InvoicePdfService {
       1: const pw.FixedColumnWidth(_invoiceTableArticleColumnWidth),
       if (showHtsColumn)
         2: const pw.FixedColumnWidth(_invoiceTableHtsColumnWidth),
-      if (showWeightColumn)
-        3: const pw.FixedColumnWidth(_invoiceTableWeightColumnWidth),
+      ?singleWeightColumnIndex: const pw.FixedColumnWidth(
+        _invoiceTableWeightColumnWidth,
+      ),
+      ?totalWeightColumnIndex: const pw.FixedColumnWidth(
+        _invoiceTableWeightColumnWidth,
+      ),
       quantityColumnIndex: const pw.FixedColumnWidth(40),
     };
     if (unitPriceColumnIndex != null) {
@@ -1069,18 +1207,27 @@ class InvoicePdfService {
     final showHtsColumn = _shouldShowPackingListHtsColumn(data);
     final showWeightColumn = showHtsColumn;
     final isNetBasis = data.priceBasis.trim().toLowerCase() == 'net';
+    final unitPriceLabel = useGerman
+        ? (showDiscountColumn && isNetBasis
+              ? 'Einzelpreis (Rabatt ber.)'
+              : 'Einzelpreis')
+        : (isNetBasis
+              ? (showDiscountColumn
+                    ? 'Unit price (net, disc. incl.)'
+                    : 'Unit price (net)')
+              : 'Unit price');
 
     return <String>[
       useGerman ? 'Pos' : 'Pos.',
       useGerman ? 'Artikel' : 'ID',
       if (showHtsColumn) (useGerman ? 'HTS-Code' : 'HTS code'),
-      if (showWeightColumn) (useGerman ? 'Gewicht in g' : 'Weight in g'),
+      if (showWeightColumn)
+        (useGerman ? 'Einzelgewicht in g' : 'Single weight in g'),
+      if (showWeightColumn)
+        (useGerman ? 'Gesamtgewicht in g' : 'Total weight in g'),
       useGerman ? 'Bezeichnung' : 'Description',
       useGerman ? 'Menge' : 'Qty',
-      if (!isPackingList)
-        useGerman
-            ? 'Einzelpreis'
-            : (isNetBasis ? 'Unit price (net)' : 'Unit price'),
+      if (!isPackingList) unitPriceLabel,
       if (showDiscountColumn) useGerman ? 'Rabatt %' : 'Discount %',
       if (!isPackingList)
         useGerman ? 'Gesamtpreis' : (isNetBasis ? 'Total (net)' : 'Total'),
@@ -1435,7 +1582,11 @@ class InvoicePdfService {
           decoration: pw.BoxDecoration(
             border: pw.Border.all(color: PdfColors.grey500, width: 0.4),
           ),
-          child: pw.BarcodeWidget(data: payload, barcode: pw.Barcode.qrCode()),
+          child: pw.BarcodeWidget(
+            data: payload,
+            barcode: pw.Barcode.qrCode(),
+            drawText: false,
+          ),
         ),
         pw.SizedBox(height: 2),
         pw.Text(
@@ -1458,7 +1609,11 @@ class InvoicePdfService {
           decoration: pw.BoxDecoration(
             border: pw.Border.all(color: PdfColors.grey500, width: 0.4),
           ),
-          child: pw.BarcodeWidget(data: payload, barcode: pw.Barcode.qrCode()),
+          child: pw.BarcodeWidget(
+            data: payload,
+            barcode: pw.Barcode.qrCode(),
+            drawText: false,
+          ),
         ),
         pw.SizedBox(height: 2),
         pw.Text(
@@ -2394,6 +2549,16 @@ class InvoicePdfService {
   String _formatPositionWeightInGram(double gram, bool useGerman) {
     final fixed = gram.toStringAsFixed(1);
     return useGerman ? fixed.replaceAll('.', ',') : fixed;
+  }
+
+  double _singleWeightForPositionInGram(InvoiceLineData line) {
+    if (line.singleWeightInGram != null) {
+      return line.singleWeightInGram!;
+    }
+    if (line.quantity > 0) {
+      return line.weightInGram / line.quantity;
+    }
+    return line.weightInGram;
   }
 
   String _displayTrackingCode(String rawTrackingCode) {

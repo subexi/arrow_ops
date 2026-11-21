@@ -108,6 +108,7 @@ class InvoiceCalculationService {
             discountPercent: item.ioDiscount,
             lineTotal: item.ioTotalPrice,
             weightInGram: item.ioTotalWeight,
+            singleWeightInGram: item.ioItemWeight,
             hts: item.ioHts,
             color: item.ioColor,
             backorderPending: item.ioBackorderPending != 0,

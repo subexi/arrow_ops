@@ -38,16 +38,17 @@ class _ItemBomFormDialogState extends State<ItemBomFormDialog> {
   void initState() {
     super.initState();
     final initialValue = widget.initialValue;
-    _quantityController = TextEditingController(text: (initialValue?.ibQuantity ?? 1).toString());
+    _quantityController = TextEditingController(
+      text: (initialValue?.ibQuantity ?? 1).toString(),
+    );
     _childArticleController = TextEditingController();
     _itemId = initialValue?.ibItemId ?? widget.initialItemId;
     _parentId = initialValue?.ibParentId ?? widget.initialParentId;
 
     if (_itemId != null) {
-      final initialItem = widget.catalogueItems.cast<ItemCatalogueRow?>().firstWhere(
-            (item) => item?.icId == _itemId,
-            orElse: () => null,
-          );
+      final initialItem = widget.catalogueItems
+          .cast<ItemCatalogueRow?>()
+          .firstWhere((item) => item?.icId == _itemId, orElse: () => null);
       if (initialItem != null) {
         _childArticleController.text = _catalogueLabel(initialItem);
       }
@@ -82,7 +83,9 @@ class _ItemBomFormDialogState extends State<ItemBomFormDialog> {
     return '${item.icId} $name';
   }
 
-  Future<void> _showChildArticlePicker(List<ItemCatalogueRow> selectableChildItems) async {
+  Future<void> _showChildArticlePicker(
+    List<ItemCatalogueRow> selectableChildItems,
+  ) async {
     if (selectableChildItems.isEmpty) {
       return;
     }
@@ -102,7 +105,10 @@ class _ItemBomFormDialogState extends State<ItemBomFormDialog> {
                   filtered = List<ItemCatalogueRow>.from(selectableChildItems);
                 } else {
                   filtered = selectableChildItems
-                      .where((item) => _catalogueSearchText(item).contains(normalized))
+                      .where(
+                        (item) =>
+                            _catalogueSearchText(item).contains(normalized),
+                      )
                       .toList(growable: false);
                 }
               });
@@ -132,7 +138,9 @@ class _ItemBomFormDialogState extends State<ItemBomFormDialog> {
                         itemCount: filtered.length,
                         itemBuilder: (context, index) {
                           final item = filtered[index];
-                          final itemName = item.icIdi.trim().isEmpty ? '-' : item.icIdi.trim();
+                          final itemName = item.icIdi.trim().isEmpty
+                              ? '-'
+                              : item.icIdi.trim();
                           return ListTile(
                             dense: true,
                             title: Row(
@@ -183,20 +191,30 @@ class _ItemBomFormDialogState extends State<ItemBomFormDialog> {
     });
   }
 
-  String _parentArticleLabel(ItemBomRow? parentRow, Map<int, ItemCatalogueRow> catalogueById) {
+  String _parentArticleLabel(
+    ItemBomRow? parentRow,
+    Map<int, ItemCatalogueRow> catalogueById,
+  ) {
     if (parentRow == null) {
       return 'Root / kein Parent';
     }
 
     final parentItem = catalogueById[parentRow.ibItemId];
     final name = parentItem?.icIdi.trim() ?? '';
-    return name.isEmpty ? parentRow.ibItemId.toString() : '${parentRow.ibItemId} • $name';
+    return name.isEmpty
+        ? parentRow.ibItemId.toString()
+        : '${parentRow.ibItemId} • $name';
   }
 
-  String _parentDropdownLabel(ItemBomRow row, Map<int, ItemCatalogueRow> catalogueById) {
+  String _parentDropdownLabel(
+    ItemBomRow row,
+    Map<int, ItemCatalogueRow> catalogueById,
+  ) {
     final parentItem = catalogueById[row.ibItemId];
     final name = parentItem?.icIdi.trim() ?? '';
-    final itemPart = name.isEmpty ? row.ibItemId.toString() : '${row.ibItemId} • $name';
+    final itemPart = name.isEmpty
+        ? row.ibItemId.toString()
+        : '${row.ibItemId} • $name';
     return '#${row.ibId ?? 0} -> $itemPart';
   }
 
@@ -242,7 +260,9 @@ class _ItemBomFormDialogState extends State<ItemBomFormDialog> {
     final uniqueParentById = <int, ItemBomRow>{};
     for (final item in widget.availableBomItems) {
       final id = item.ibId;
-      if (id == null || id == currentBomId || !validItemIds.contains(item.ibItemId)) {
+      if (id == null ||
+          id == currentBomId ||
+          !validItemIds.contains(item.ibItemId)) {
         continue;
       }
       uniqueParentById.putIfAbsent(id, () => item);
@@ -250,24 +270,33 @@ class _ItemBomFormDialogState extends State<ItemBomFormDialog> {
     final sortedParentRows = uniqueParentById.values.toList(growable: false)
       ..sort((a, b) => (a.ibId ?? 0).compareTo(b.ibId ?? 0));
     final validParentIds = uniqueParentById.keys.toSet();
-    final fallbackParentId = sortedParentRows.cast<ItemBomRow?>().firstWhere(
-          (row) => row?.ibParentId == null,
-          orElse: () => null,
-        )?.ibId ??
+    final fallbackParentId =
+        sortedParentRows
+            .cast<ItemBomRow?>()
+            .firstWhere((row) => row?.ibParentId == null, orElse: () => null)
+            ?.ibId ??
         (sortedParentRows.isEmpty ? null : sortedParentRows.first.ibId);
-    final hasRawInvalidParentSelection = _parentId != null && !validParentIds.contains(_parentId);
-    final hasInvalidParentSelection = hasRawInvalidParentSelection && fallbackParentId == null;
+    final hasRawInvalidParentSelection =
+        _parentId != null && !validParentIds.contains(_parentId);
+    final hasInvalidParentSelection =
+        hasRawInvalidParentSelection && fallbackParentId == null;
     final invalidParentId = hasInvalidParentSelection ? _parentId : null;
     final effectiveParentId = _parentId == null
         ? null
         : (validParentIds.contains(_parentId) ? _parentId : fallbackParentId);
-    final effectiveParentRow = effectiveParentId == null ? null : uniqueParentById[effectiveParentId];
+    final effectiveParentRow = effectiveParentId == null
+        ? null
+        : uniqueParentById[effectiveParentId];
     final parentArticleId = effectiveParentRow?.ibItemId;
 
     final selectableChildItems = uniqueCatalogueItems
-        .where((item) => parentArticleId == null || item.icId != parentArticleId)
+        .where(
+          (item) => parentArticleId == null || item.icId != parentArticleId,
+        )
         .toList(growable: false);
-    final selectableChildIds = selectableChildItems.map((item) => item.icId).toSet();
+    final selectableChildIds = selectableChildItems
+        .map((item) => item.icId)
+        .toSet();
     final hasSelectableChildItems = selectableChildItems.isNotEmpty;
     final effectiveItemId = _itemId == null
         ? null
@@ -276,14 +305,18 @@ class _ItemBomFormDialogState extends State<ItemBomFormDialog> {
     if (effectiveItemId == null && _itemId != null) {
       _itemId = null;
       _childArticleController.clear();
-    } else if (effectiveItemId != null && _childArticleController.text.trim().isEmpty) {
+    } else if (effectiveItemId != null &&
+        _childArticleController.text.trim().isEmpty) {
       final selectedItem = catalogueById[effectiveItemId];
       if (selectedItem != null) {
         _childArticleController.text = _catalogueLabel(selectedItem);
       }
     }
 
-    final parentDisplayLabel = _parentArticleLabel(effectiveParentRow, catalogueById);
+    final parentDisplayLabel = _parentArticleLabel(
+      effectiveParentRow,
+      catalogueById,
+    );
 
     return AlertDialog(
       title: Text(isEditing ? 'BOM-Eintrag bearbeiten' : 'BOM-Eintrag anlegen'),
@@ -324,55 +357,73 @@ class _ItemBomFormDialogState extends State<ItemBomFormDialog> {
                       _childArticleController.text = _catalogueLabel(selected);
                     });
                   },
-                  fieldViewBuilder: (context, textEditingController, focusNode, onFieldSubmitted) {
-                    if (textEditingController.text != _childArticleController.text) {
-                      textEditingController.value = textEditingController.value.copyWith(
-                        text: _childArticleController.text,
-                        selection: TextSelection.collapsed(offset: _childArticleController.text.length),
-                      );
-                    }
-
-                    return TextFormField(
-                      controller: textEditingController,
-                      focusNode: focusNode,
-                      enabled: hasSelectableChildItems,
-                      decoration: InputDecoration(
-                        labelText: 'Kind Artikel',
-                        hintText: 'ID oder Bezeichnung eingeben...',
-                        border: OutlineInputBorder(),
-                        suffixIcon: IconButton(
-                          tooltip: 'Liste oeffnen',
-                          onPressed: hasSelectableChildItems
-                              ? () => _showChildArticlePicker(selectableChildItems)
-                              : null,
-                          icon: const Icon(Icons.list_alt_outlined),
-                        ),
-                      ),
-                      onChanged: (value) {
-                        _childArticleController.text = value;
-                        final query = value.trim().toLowerCase();
-                        if (query.isEmpty) {
-                          setState(() => _itemId = null);
-                          return;
+                  fieldViewBuilder:
+                      (
+                        context,
+                        textEditingController,
+                        focusNode,
+                        onFieldSubmitted,
+                      ) {
+                        if (textEditingController.text !=
+                            _childArticleController.text) {
+                          textEditingController.value = textEditingController
+                              .value
+                              .copyWith(
+                                text: _childArticleController.text,
+                                selection: TextSelection.collapsed(
+                                  offset: _childArticleController.text.length,
+                                ),
+                              );
                         }
 
-                        final matched = selectableChildItems.cast<ItemCatalogueRow?>().firstWhere(
-                          (item) => _catalogueSearchText(item!).contains(query),
-                              orElse: () => null,
-                            );
-                        setState(() => _itemId = matched?.icId);
+                        return TextFormField(
+                          controller: textEditingController,
+                          focusNode: focusNode,
+                          autofocus: !isEditing,
+                          enabled: hasSelectableChildItems,
+                          decoration: InputDecoration(
+                            labelText: 'Kind Artikel',
+                            hintText: 'ID oder Bezeichnung eingeben...',
+                            border: OutlineInputBorder(),
+                            suffixIcon: IconButton(
+                              tooltip: 'Liste oeffnen',
+                              onPressed: hasSelectableChildItems
+                                  ? () => _showChildArticlePicker(
+                                      selectableChildItems,
+                                    )
+                                  : null,
+                              icon: const Icon(Icons.list_alt_outlined),
+                            ),
+                          ),
+                          onChanged: (value) {
+                            _childArticleController.text = value;
+                            final query = value.trim().toLowerCase();
+                            if (query.isEmpty) {
+                              setState(() => _itemId = null);
+                              return;
+                            }
+
+                            final matched = selectableChildItems
+                                .cast<ItemCatalogueRow?>()
+                                .firstWhere(
+                                  (item) => _catalogueSearchText(
+                                    item!,
+                                  ).contains(query),
+                                  orElse: () => null,
+                                );
+                            setState(() => _itemId = matched?.icId);
+                          },
+                          validator: (_) {
+                            if (!hasSelectableChildItems) {
+                              return null;
+                            }
+                            if (_itemId == null) {
+                              return 'Bitte einen Kind-Artikel auswaehlen.';
+                            }
+                            return null;
+                          },
+                        );
                       },
-                      validator: (_) {
-                        if (!hasSelectableChildItems) {
-                          return null;
-                        }
-                        if (_itemId == null) {
-                          return 'Bitte einen Kind-Artikel auswaehlen.';
-                        }
-                        return null;
-                      },
-                    );
-                  },
                   optionsViewBuilder: (context, onSelected, options) {
                     final optionList = options.toList(growable: false);
                     return Align(
@@ -380,14 +431,19 @@ class _ItemBomFormDialogState extends State<ItemBomFormDialog> {
                       child: Material(
                         elevation: 4,
                         child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxHeight: 260, minWidth: 320),
+                          constraints: const BoxConstraints(
+                            maxHeight: 260,
+                            minWidth: 320,
+                          ),
                           child: ListView.builder(
                             padding: EdgeInsets.zero,
                             shrinkWrap: true,
                             itemCount: optionList.length,
                             itemBuilder: (context, index) {
                               final option = optionList[index];
-                              final optionName = option.icIdi.trim().isEmpty ? '-' : option.icIdi.trim();
+                              final optionName = option.icIdi.trim().isEmpty
+                                  ? '-'
+                                  : option.icIdi.trim();
                               return ListTile(
                                 dense: true,
                                 title: Row(
@@ -404,7 +460,9 @@ class _ItemBomFormDialogState extends State<ItemBomFormDialog> {
                                     Text(
                                       '#${option.icId}',
                                       textAlign: TextAlign.right,
-                                      style: Theme.of(context).textTheme.bodySmall,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.bodySmall,
                                     ),
                                   ],
                                 ),
@@ -460,7 +518,10 @@ class _ItemBomFormDialogState extends State<ItemBomFormDialog> {
                   const SizedBox(height: 8),
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.amber.shade100,
                       borderRadius: BorderRadius.circular(8),
@@ -478,9 +539,7 @@ class _ItemBomFormDialogState extends State<ItemBomFormDialog> {
                         Expanded(
                           child: Text(
                             'Hinweis: Parent #$invalidParentId ist ungueltig und wurde auf Root gesetzt.',
-                            style: TextStyle(
-                              color: Colors.amber.shade900,
-                            ),
+                            style: TextStyle(color: Colors.amber.shade900),
                           ),
                         ),
                       ],
@@ -521,10 +580,12 @@ class _ItemBomFormDialogState extends State<ItemBomFormDialog> {
                   final effectiveId = id ?? nextId;
                   final normalizedParentId = effectiveParentId;
 
-                  if (normalizedParentId != null && normalizedParentId == effectiveId) {
+                  if (normalizedParentId != null &&
+                      normalizedParentId == effectiveId) {
                     TransientFeedback.show(
                       context,
-                      message: 'Ein Eintrag kann nicht sein eigener Parent sein.',
+                      message:
+                          'Ein Eintrag kann nicht sein eigener Parent sein.',
                     );
                     return;
                   }
@@ -533,7 +594,8 @@ class _ItemBomFormDialogState extends State<ItemBomFormDialog> {
                     ibId: effectiveId,
                     ibItemId: _itemId!,
                     ibParentId: normalizedParentId,
-                    ibQuantity: int.tryParse(_quantityController.text.trim()) ?? 1,
+                    ibQuantity:
+                        int.tryParse(_quantityController.text.trim()) ?? 1,
                   );
                   Navigator.of(context).pop(result);
                 }

@@ -131,6 +131,36 @@ void main() {
       expect(headers.contains('Gesamtpreis netto'), isFalse);
     });
 
+    test(
+      'marks net unit price as discount-inclusive when discount column is shown',
+      () {
+        final data = _documentData(
+          language: 'EN',
+          lines: const [
+            InvoiceLineData(
+              position: 1,
+              articleId: 100,
+              articleLabel: 'A-100',
+              description: 'Item',
+              quantity: 2,
+              unitPrice: 9.9,
+              discountPercent: 10,
+              lineTotal: 19.8,
+              weightInGram: 40,
+            ),
+          ],
+        );
+
+        final headers = service.debugBuildLineHeaders(
+          data: data,
+          useGerman: false,
+          showDiscountColumn: true,
+        );
+
+        expect(headers.contains('Unit price (net, disc. incl.)'), isTrue);
+      },
+    );
+
     test('adds HTS header for packing list when delivery is outside EU', () {
       final data = _documentData(
         kind: InvoiceDocumentKind.packingList,
@@ -150,41 +180,46 @@ void main() {
           'Pos',
           'Artikel',
           'HTS-Code',
-          'Gewicht in g',
+          'Einzelgewicht in g',
+          'Gesamtgewicht in g',
           'Bezeichnung',
           'Menge',
         ]),
       );
     });
 
-    test('adds Weight in g header for English non-EU packing list', () {
-      final data = _documentData(
-        kind: InvoiceDocumentKind.packingList,
-        language: 'EN',
-        delivery: const InvoicePartyData(
-          name: 'End Customer',
-          countryCode: 'US',
-        ),
-      );
+    test(
+      'adds single and total weight headers for English non-EU packing list',
+      () {
+        final data = _documentData(
+          kind: InvoiceDocumentKind.packingList,
+          language: 'EN',
+          delivery: const InvoicePartyData(
+            name: 'End Customer',
+            countryCode: 'US',
+          ),
+        );
 
-      final headers = service.debugBuildLineHeaders(
-        data: data,
-        useGerman: false,
-        showDiscountColumn: false,
-      );
+        final headers = service.debugBuildLineHeaders(
+          data: data,
+          useGerman: false,
+          showDiscountColumn: false,
+        );
 
-      expect(
-        headers,
-        equals(<String>[
-          'Pos.',
-          'ID',
-          'HTS code',
-          'Weight in g',
-          'Description',
-          'Qty',
-        ]),
-      );
-    });
+        expect(
+          headers,
+          equals(<String>[
+            'Pos.',
+            'ID',
+            'HTS code',
+            'Single weight in g',
+            'Total weight in g',
+            'Description',
+            'Qty',
+          ]),
+        );
+      },
+    );
 
     test(
       'does not add HTS header for packing list when delivery is inside EU',
@@ -755,6 +790,14 @@ void main() {
       final fileName = service.buildDefaultFileName(data);
 
       expect(fileName, equals('1001_Muller_Jager-Muller-Muller_in.pdf'));
+    });
+
+    test('transliterates diacritics in last name token', () {
+      final data = _documentData(lastName: 'ŽELEZNIK');
+
+      final fileName = service.buildDefaultFileName(data);
+
+      expect(fileName, equals('1001_ZELEZNIK_in.pdf'));
     });
 
     test('falls back to Unbekannt when last name has no usable token', () {

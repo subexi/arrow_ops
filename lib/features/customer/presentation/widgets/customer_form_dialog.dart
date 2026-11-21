@@ -1207,7 +1207,7 @@ class _CustomerFormDialogState extends State<CustomerFormDialog> {
       _showDialogSnackBar('Vorname erforderlich', type: _DialogSnackBarType.validation);
       return false;
     }
-    if (!_firstNameControl.text.trim().replaceAll(' ', '').split('').every((c) => RegExp(r'[a-zA-ZÀ-ÖØ-öø-ÿ-]').hasMatch(c))) {
+    if (!RegExp(r'^[\p{L}\s-]+$', unicode: true).hasMatch(_firstNameControl.text.trim())) {
       _showDialogSnackBar(
         'Vorname darf nur Buchstaben, Leerzeichen und Bindestrich enthalten.',
         type: _DialogSnackBarType.validation,
@@ -1218,7 +1218,7 @@ class _CustomerFormDialogState extends State<CustomerFormDialog> {
       _showDialogSnackBar('Nachname erforderlich', type: _DialogSnackBarType.validation);
       return false;
     }
-    if (!_lastNameControl.text.trim().replaceAll(' ', '').split('').every((c) => RegExp(r"[a-zA-ZÀ-ÖØ-öø-ÿ'’-]").hasMatch(c))) {
+    if (!RegExp(r"^[\p{L}\s'’-]+$", unicode: true).hasMatch(_lastNameControl.text.trim())) {
       _showDialogSnackBar(
         'Nachname darf nur Buchstaben, Leerzeichen, Bindestrich und Apostroph enthalten.',
         type: _DialogSnackBarType.validation,

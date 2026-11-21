@@ -105,6 +105,7 @@ class InvoiceLineData {
     required this.discountPercent,
     required this.lineTotal,
     required this.weightInGram,
+    this.singleWeightInGram,
     this.hts = '-',
     this.color = '-',
     this.backorderPending = false,
@@ -119,6 +120,7 @@ class InvoiceLineData {
   final double discountPercent;
   final double lineTotal;
   final double weightInGram;
+  final double? singleWeightInGram;
   final String hts;
   final String color;
   final bool backorderPending;
