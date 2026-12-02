@@ -11,7 +11,7 @@ class AppDatabase {
 
   static final AppDatabase instance = AppDatabase._();
 
-  static const int _currentVersion = 31;
+  static const int _currentVersion = 34;
 
   Database? _database;
   String? _activeDatabasePath;
@@ -50,6 +50,9 @@ class AppDatabase {
     DatabaseMigration(version: 29, run: _migrationV29),
     DatabaseMigration(version: 30, run: _migrationV30),
     DatabaseMigration(version: 31, run: _migrationV31),
+    DatabaseMigration(version: 32, run: _migrationV32),
+    DatabaseMigration(version: 33, run: _migrationV33),
+    DatabaseMigration(version: 34, run: _migrationV34),
   ];
 
   Future<Database> get database async {
@@ -1323,5 +1326,114 @@ class AppDatabase {
       CREATE INDEX IF NOT EXISTS idx_incoming_invoice_date_id
       ON incoming_invoice (ri_date DESC, ri_id DESC)
     ''');
+  }
+
+  static Future<void> _migrationV32(Database db) async {
+    await db.execute('''
+      UPDATE incoming_invoice
+      SET ri_vat_rate = 0
+      WHERE ABS(ri_vat_rate - 1) < 0.000001
+    ''');
+  }
+
+  static Future<void> _migrationV33(Database db) async {
+    await db.execute('''
+      UPDATE incoming_invoice
+      SET ri_vat_rate = 19
+      WHERE ABS(ri_vat_rate - 1.19) < 0.000001
+    ''');
+  }
+
+  static Future<void> _migrationV34(Database db) async {
+    final tableInfo = await db.rawQuery(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='item_ordered'",
+    );
+    if (tableInfo.isEmpty) {
+      return;
+    }
+
+    final tableSql = tableInfo.first['sql']?.toString() ?? '';
+    if (!tableSql.contains('FOREIGN KEY (io_item_id)')) {
+      return;
+    }
+
+    await db.execute('''
+      CREATE TABLE item_ordered_v34 (
+        io_id INTEGER NOT NULL PRIMARY KEY,
+        io_order_id TEXT NOT NULL,
+        io_pos INTEGER NOT NULL,
+        io_quantity INTEGER NOT NULL,
+        io_item_id INTEGER NOT NULL DEFAULT 0,
+        io_idi TEXT NOT NULL,
+        io_description_de_long TEXT NOT NULL,
+        io_description_en_long TEXT NOT NULL,
+        io_color TEXT NOT NULL DEFAULT '-',
+        io_unit_price REAL NOT NULL DEFAULT 0,
+        io_discount REAL NOT NULL DEFAULT 0,
+        io_total_price REAL NOT NULL DEFAULT 0,
+        io_item_weight REAL NOT NULL DEFAULT 0,
+        io_total_weight REAL NOT NULL DEFAULT 0,
+        io_photo TEXT NOT NULL DEFAULT '-',
+        io_hts TEXT NOT NULL DEFAULT '-',
+        io_backorder_pending INTEGER NOT NULL DEFAULT 0,
+        io_backorder_eta TEXT NOT NULL DEFAULT '-',
+        io_backorder_completed INTEGER NOT NULL DEFAULT 0,
+        io_returned INTEGER NOT NULL DEFAULT 0,
+        io_returned_date TEXT NOT NULL DEFAULT '-',
+        FOREIGN KEY (io_order_id) REFERENCES "order"(o_id)
+      )
+    ''');
+
+    await db.execute('''
+      INSERT INTO item_ordered_v34 (
+        io_id,
+        io_order_id,
+        io_pos,
+        io_quantity,
+        io_item_id,
+        io_idi,
+        io_description_de_long,
+        io_description_en_long,
+        io_color,
+        io_unit_price,
+        io_discount,
+        io_total_price,
+        io_item_weight,
+        io_total_weight,
+        io_photo,
+        io_hts,
+        io_backorder_pending,
+        io_backorder_eta,
+        io_backorder_completed,
+        io_returned,
+        io_returned_date
+      )
+      SELECT
+        io_id,
+        io_order_id,
+        io_pos,
+        io_quantity,
+        COALESCE(io_item_id, 0),
+        io_idi,
+        io_description_de_long,
+        io_description_en_long,
+        io_color,
+        io_unit_price,
+        io_discount,
+        io_total_price,
+        io_item_weight,
+        io_total_weight,
+        io_photo,
+        io_hts,
+        io_backorder_pending,
+        io_backorder_eta,
+        io_backorder_completed,
+        io_returned,
+        io_returned_date
+      FROM item_ordered
+    ''');
+
+    await db.execute('DROP TABLE item_ordered');
+    await db.execute('ALTER TABLE item_ordered_v34 RENAME TO item_ordered');
   }
 }

@@ -3280,7 +3280,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                 if (showFinancialColumns) ...[
                   const SizedBox(height: 12),
                   Card(
-                    clipBehavior: Clip.antiAlias,
+                    clipBehavior: Clip.hardEdge,
                     child: ExpansionTile(
                       title: const Text(
                         'Diagnose: Auftragsbeitraege zu Σ Verkauf (netto, scope-konsistent)',

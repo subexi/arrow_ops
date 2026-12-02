@@ -14,6 +14,8 @@ class IncomingInvoiceFormDialog extends StatefulWidget {
     required this.kat2Options,
     required this.countryOptions,
     this.initialValue,
+    this.useNextId = false,
+    this.title,
   });
 
   final int nextId;
@@ -23,6 +25,8 @@ class IncomingInvoiceFormDialog extends StatefulWidget {
   final List<String> kat2Options;
   final List<String> countryOptions;
   final IncomingInvoiceRow? initialValue;
+  final bool useNextId;
+  final String? title;
 
   @override
   State<IncomingInvoiceFormDialog> createState() =>
@@ -32,6 +36,7 @@ class IncomingInvoiceFormDialog extends StatefulWidget {
 class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
   static const int _dropdownOptionLimit = 200;
   final _formKey = GlobalKey<FormState>();
+  final _dateFocusNode = FocusNode();
 
   late final TextEditingController _dateController;
   late final TextEditingController _grossController;
@@ -57,17 +62,34 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
   void initState() {
     super.initState();
     final initial = widget.initialValue;
+    final kat2DefaultValue = '-';
     _nameOptions = _withInitial(widget.nameOptions, initial?.riName);
     _usageOptions = _withInitial(widget.usageOptions, initial?.riUsage);
     _kat1Options = _withInitial(widget.kat1Options, initial?.riKat1);
-    _kat2Options = _withInitial(widget.kat2Options, initial?.riKat2);
-    _countryOptions = _withInitial(widget.countryOptions, initial?.riCountry);
+    _kat2Options = _withInitial(
+      widget.kat2Options,
+      initial?.riKat2,
+      defaultValue: kat2DefaultValue,
+    );
+    _countryOptions = _withInitial(
+      widget.countryOptions,
+      initial?.riCountry,
+      defaultValue: '-',
+    );
 
     _nameValue = _selectInitial(initial?.riName, _nameOptions);
     _usageValue = _selectInitial(initial?.riUsage, _usageOptions);
     _kat1Value = _selectInitial(initial?.riKat1, _kat1Options);
-    _kat2Value = _selectInitial(initial?.riKat2, _kat2Options);
-    _countryValue = _selectInitial(initial?.riCountry, _countryOptions);
+    _kat2Value = _selectInitial(
+      initial?.riKat2,
+      _kat2Options,
+      fallbackValue: initial == null ? kat2DefaultValue : null,
+    );
+    _countryValue = _selectInitial(
+      initial?.riCountry,
+      _countryOptions,
+      fallbackValue: '-',
+    );
 
     _dateController = TextEditingController(
       text: initial?.riDate.isNotEmpty == true
@@ -78,7 +100,7 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
       text: _decimalText(initial?.riGross),
     );
     _vatRateController = TextEditingController(
-      text: _decimalText(initial?.riVatRate),
+      text: _decimalText(initial?.riVatRate ?? 19),
     );
     _netController = TextEditingController(text: _decimalText(initial?.riNet));
     _vatController = TextEditingController(text: _decimalText(initial?.riVat));
@@ -88,11 +110,14 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
     _grossController.addListener(_onGrossChanged);
     _netController.addListener(_onNetChanged);
     _vatRateController.addListener(_onVatRateChanged);
+    _vatController.addListener(_onVatChanged);
+    _dateFocusNode.addListener(_normalizeDateOnBlur);
     _recalculateAmounts();
   }
 
   @override
   void dispose() {
+    _dateFocusNode.dispose();
     _dateController.dispose();
     _grossController.dispose();
     _vatRateController.dispose();
@@ -115,24 +140,40 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
     return value.toStringAsFixed(2).replaceAll('.', ',');
   }
 
-  static List<String> _withInitial(List<String> options, String? initial) {
+  static List<String> _withInitial(
+    List<String> options,
+    String? initial, {
+    String? defaultValue,
+  }) {
     final normalizedInitial = initial?.trim() ?? '';
     final set = <String>{
       for (final value in options)
         if (value.trim().isNotEmpty) value.trim(),
     };
+    final normalizedDefault = defaultValue?.trim() ?? '';
+    if (normalizedDefault.isNotEmpty) {
+      set.add(normalizedDefault);
+    }
     if (normalizedInitial.isNotEmpty) {
       set.add(normalizedInitial);
     }
-    final result = set.toList(growable: false);
+    final result = set.toList(growable: true);
     result.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     return result;
   }
 
-  static String _selectInitial(String? initial, List<String> options) {
+  static String _selectInitial(
+    String? initial,
+    List<String> options, {
+    String? fallbackValue,
+  }) {
     final value = initial?.trim() ?? '';
     if (value.isNotEmpty) {
       return value;
+    }
+    final normalizedFallback = fallbackValue?.trim() ?? '';
+    if (normalizedFallback.isNotEmpty) {
+      return normalizedFallback;
     }
     if (options.isNotEmpty) {
       return options.first;
@@ -175,6 +216,30 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
     _recalculateAmounts();
   }
 
+  void _onVatChanged() {
+    if (_isAutoUpdatingAmounts) {
+      return;
+    }
+    final vat = _parseDouble(_vatController.text);
+    final gross = _parseDouble(_grossController.text);
+    final net = _parseDouble(_netController.text);
+
+    _isAutoUpdatingAmounts = true;
+    try {
+      if (_lastCalculationBasis == _CalculationBasis.net) {
+        _grossController.text = (net + vat)
+            .toStringAsFixed(2)
+            .replaceAll('.', ',');
+      } else {
+        _netController.text = (gross - vat)
+            .toStringAsFixed(2)
+            .replaceAll('.', ',');
+      }
+    } finally {
+      _isAutoUpdatingAmounts = false;
+    }
+  }
+
   void _recalculateAmounts() {
     final vatRate = _parseDouble(_vatRateController.text);
     final divisor = 1 + (vatRate / 100);
@@ -210,15 +275,61 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
     return double.tryParse(normalized) ?? 0;
   }
 
+  void _normalizeDateOnBlur() {
+    if (_dateFocusNode.hasFocus) {
+      return;
+    }
+
+    final normalized = _normalizeDateForSave(_dateController.text);
+    if (_dateController.text == normalized) {
+      return;
+    }
+
+    _dateController.value = TextEditingValue(
+      text: normalized,
+      selection: TextSelection.collapsed(offset: normalized.length),
+    );
+  }
+
   String? _validateDate(String? value) {
     final dateText = value?.trim() ?? '';
     if (dateText.isEmpty) {
       return 'Datum ist erforderlich';
     }
-    if (DateTime.tryParse(dateText) == null) {
-      return 'Datum muss im Format YYYY-MM-DD sein';
+    if (_parseSupportedDate(dateText) == null) {
+      return 'Datum muss im Format JJJJ-MM-TT oder TT.MM.JJJJ sein';
     }
     return null;
+  }
+
+  DateTime? _parseSupportedDate(String dateText) {
+    final isoParsed = DateTime.tryParse(dateText);
+    if (isoParsed != null) {
+      return isoParsed;
+    }
+
+    final deMatch = RegExp(r'^(\d{2})\.(\d{2})\.(\d{4})$').firstMatch(dateText);
+    if (deMatch == null) {
+      return null;
+    }
+    final day = int.parse(deMatch.group(1)!);
+    final month = int.parse(deMatch.group(2)!);
+    final year = int.parse(deMatch.group(3)!);
+    final parsed = DateTime(year, month, day);
+    if (parsed.year != year || parsed.month != month || parsed.day != day) {
+      return null;
+    }
+    return parsed;
+  }
+
+  String _normalizeDateForSave(String dateText) {
+    final parsed = _parseSupportedDate(dateText);
+    if (parsed == null) {
+      return dateText;
+    }
+    final month = parsed.month.toString().padLeft(2, '0');
+    final day = parsed.day.toString().padLeft(2, '0');
+    return '${parsed.year}-$month-$day';
   }
 
   String? _validateRequiredSelection(String value, String label) {
@@ -247,12 +358,158 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
         : 'Netto';
   }
 
+  Future<String?> _promptNewCategoryValue(String label) async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text('Neuen $label-Begriff hinzufügen'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: label,
+              border: const OutlineInputBorder(),
+            ),
+            onSubmitted: (_) {
+              final value = controller.text.trim();
+              if (value.isEmpty) {
+                return;
+              }
+              Navigator.of(dialogContext).pop(value);
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Abbrechen'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final value = controller.text.trim();
+                if (value.isEmpty) {
+                  return;
+                }
+                Navigator.of(dialogContext).pop(value);
+              },
+              child: const Text('Hinzufügen'),
+            ),
+          ],
+        );
+      },
+    );
+    controller.dispose();
+    return result?.trim().isEmpty == true ? null : result?.trim();
+  }
+
+  Future<void> _addCategoryOption({
+    required String label,
+    required List<String> options,
+    required ValueChanged<String> onChanged,
+  }) async {
+    final newValue = await _promptNewCategoryValue(label);
+    if (newValue == null || newValue.isEmpty) {
+      return;
+    }
+
+    String selectedValue = newValue;
+    for (final option in options) {
+      if (option.toLowerCase() == newValue.toLowerCase()) {
+        selectedValue = option;
+        break;
+      }
+    }
+
+    setState(() {
+      final exists = options.any(
+        (option) => option.toLowerCase() == selectedValue.toLowerCase(),
+      );
+      if (!exists) {
+        options.add(selectedValue);
+        options.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+      }
+      onChanged(selectedValue);
+    });
+  }
+
   Widget _dropdownField({
     required String label,
     required List<String> options,
     required String currentValue,
     required ValueChanged<String> onChanged,
+    bool allowCustomValue = false,
+    Future<void> Function()? onAddCustomValue,
   }) {
+    if (allowCustomValue && onAddCustomValue != null) {
+      if (options.isEmpty || options.length > _dropdownOptionLimit) {
+        final helperText = options.length > _dropdownOptionLimit
+            ? 'Viele vorhandene Werte (${options.length}) – freie Eingabe aktiv'
+            : null;
+        return TextFormField(
+          initialValue: currentValue,
+          decoration: InputDecoration(
+            labelText: '$label (neu)',
+            helperText: helperText,
+            border: const OutlineInputBorder(),
+          ),
+          onChanged: onChanged,
+          validator: (value) => _validateRequiredSelection(value ?? '', label),
+        );
+      }
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DropdownButtonFormField<String>(
+            initialValue: currentValue.isEmpty ? null : currentValue,
+            decoration: InputDecoration(
+              labelText: label,
+              border: const OutlineInputBorder(),
+            ),
+            isExpanded: true,
+            items: options
+                .map(
+                  (option) => DropdownMenuItem<String>(
+                    value: option,
+                    child: Text(option),
+                  ),
+                )
+                .toList(growable: false),
+            onChanged: (value) {
+              if (value == null) {
+                return;
+              }
+              onChanged(value);
+            },
+            validator: (value) =>
+                _validateRequiredSelection(value ?? '', label),
+          ),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: onAddCustomValue,
+              icon: const Icon(Icons.add),
+              label: Text('Neuen $label-Begriff hinzufügen'),
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (allowCustomValue) {
+      return TextFormField(
+        initialValue: currentValue,
+        decoration: InputDecoration(
+          labelText: '$label (frei editierbar)',
+          border: const OutlineInputBorder(),
+        ),
+        onChanged: onChanged,
+        validator: (value) => _validateRequiredSelection(value ?? '', label),
+      );
+    }
+
     if (options.isEmpty || options.length > _dropdownOptionLimit) {
       final helperText = options.length > _dropdownOptionLimit
           ? 'Viele vorhandene Werte (${options.length}) – freie Eingabe aktiv'
@@ -304,8 +561,10 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
 
     Navigator.of(context).pop(
       IncomingInvoiceRow(
-        riId: widget.initialValue?.riId ?? widget.nextId,
-        riDate: _dateController.text.trim(),
+        riId: widget.useNextId
+            ? widget.nextId
+            : (widget.initialValue?.riId ?? widget.nextId),
+        riDate: _normalizeDateForSave(_dateController.text.trim()),
         riName: _nameValue.trim(),
         riUsage: _usageValue.trim(),
         riKat1: _kat1Value.trim(),
@@ -323,9 +582,10 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(
-        widget.initialValue == null
-            ? 'Rechnungseingang anlegen'
-            : 'Rechnungseingang bearbeiten',
+        widget.title ??
+            ((widget.initialValue == null || widget.useNextId)
+                ? 'Rechnungseingang anlegen'
+                : 'Rechnungseingang bearbeiten'),
       ),
       content: SizedBox(
         width: 560,
@@ -337,9 +597,10 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
               children: [
                 TextFormField(
                   controller: _dateController,
+                  focusNode: _dateFocusNode,
                   decoration: const InputDecoration(
                     labelText: 'Datum',
-                    hintText: 'YYYY-MM-DD',
+                    hintText: 'JJJJ-MM-TT oder TT.MM.JJJJ',
                     border: OutlineInputBorder(),
                   ),
                   validator: _validateDate,
@@ -364,6 +625,12 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
                   options: _kat1Options,
                   currentValue: _kat1Value,
                   onChanged: (value) => _kat1Value = value,
+                  allowCustomValue: true,
+                  onAddCustomValue: () => _addCategoryOption(
+                    label: 'Kat1',
+                    options: _kat1Options,
+                    onChanged: (value) => _kat1Value = value,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 _dropdownField(
@@ -371,6 +638,12 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
                   options: _kat2Options,
                   currentValue: _kat2Value,
                   onChanged: (value) => _kat2Value = value,
+                  allowCustomValue: true,
+                  onAddCustomValue: () => _addCategoryOption(
+                    label: 'Kat2',
+                    options: _kat2Options,
+                    onChanged: (value) => _kat2Value = value,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 _dropdownField(
@@ -378,6 +651,7 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
                   options: _countryOptions,
                   currentValue: _countryValue,
                   onChanged: (value) => _countryValue = value,
+                  allowCustomValue: true,
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -445,10 +719,12 @@ class _IncomingInvoiceFormDialogState extends State<IncomingInvoiceFormDialog> {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _vatController,
-                  readOnly: true,
                   decoration: const InputDecoration(
                     labelText: 'MwSt',
                     border: OutlineInputBorder(),
+                  ),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
                   ),
                 ),
               ],

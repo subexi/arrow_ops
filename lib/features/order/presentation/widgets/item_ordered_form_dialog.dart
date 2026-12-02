@@ -39,6 +39,7 @@ class _ItemOrderedFormDialogState extends State<ItemOrderedFormDialog> {
   late final TextEditingController _orderIdController;
   late final TextEditingController _posController;
   late final TextEditingController _idiSearchController;
+  late final TextEditingController _freeTextLabelController;
   late final TextEditingController _descriptionController;
   late final TextEditingController _htsController;
   late final TextEditingController _colorController;
@@ -53,6 +54,7 @@ class _ItemOrderedFormDialogState extends State<ItemOrderedFormDialog> {
   late final TextEditingController _backorderEtaController;
 
   int? _selectedItemId;
+  bool _isFreeTextPosition = false;
   bool _expandDescription = false;
   bool _returned = false;
   bool _backorderPending = false;
@@ -125,6 +127,7 @@ class _ItemOrderedFormDialogState extends State<ItemOrderedFormDialog> {
     _orderIdController = TextEditingController(text: v?.ioOrderId ?? widget.orderId);
     _posController = TextEditingController(text: (v?.ioPos ?? widget.initialPos).toString().padLeft(2, '0'));
     _idiSearchController = TextEditingController(text: v?.ioIdi ?? '');
+    _freeTextLabelController = TextEditingController(text: v?.ioIdi ?? '');
     _descriptionController = TextEditingController(
       text: _isOrderLanguageDe
           ? (v?.ioDescriptionDeLong ?? '')
@@ -153,9 +156,11 @@ class _ItemOrderedFormDialogState extends State<ItemOrderedFormDialog> {
       _backorderCompleted = false;
     }
 
-    _selectedItemId = v?.ioItemId;
+    final initialItemId = v?.ioItemId ?? 0;
+    _selectedItemId = initialItemId > 0 ? initialItemId : null;
 
     final initiallySelectedItem = _catalogueItemById(_selectedItemId);
+    _isFreeTextPosition = _isEditing && initiallySelectedItem == null;
     if (initiallySelectedItem != null) {
       _htsController.text = initiallySelectedItem.icHts.trim().isEmpty
         ? '-'
@@ -199,6 +204,7 @@ class _ItemOrderedFormDialogState extends State<ItemOrderedFormDialog> {
     _orderIdController.dispose();
     _posController.dispose();
     _idiSearchController.dispose();
+    _freeTextLabelController.dispose();
     _descriptionController.dispose();
     _htsController.dispose();
     _colorController.dispose();
@@ -441,6 +447,7 @@ class _ItemOrderedFormDialogState extends State<ItemOrderedFormDialog> {
 
   void _onItemSelected(int? itemId) {
     setState(() {
+      _isFreeTextPosition = false;
       _selectedItemId = itemId;
       final selected = widget.availableItems.cast<ItemCatalogueRow?>().firstWhere(
             (item) => item?.icId == itemId,
@@ -465,6 +472,28 @@ class _ItemOrderedFormDialogState extends State<ItemOrderedFormDialog> {
       }
 
       _recalculateTotals();
+    });
+  }
+
+  void _toggleFreeTextPosition(bool enabled) {
+    setState(() {
+      _isFreeTextPosition = enabled;
+      if (!enabled) {
+        return;
+      }
+
+      final currentSearchText = _idiSearchController.text.trim();
+      if (_freeTextLabelController.text.trim().isEmpty && currentSearchText.isNotEmpty) {
+        _freeTextLabelController.text = currentSearchText;
+      }
+
+      _selectedItemId = null;
+      _idiSearchController.clear();
+      _photoController.text = '-';
+      if (_htsController.text.trim().isEmpty) {
+        _htsController.text = '-';
+      }
+      _baseUnitPriceBeforeDiscount ??= _parseDecimal(_unitPriceController);
     });
   }
 
@@ -628,72 +657,91 @@ class _ItemOrderedFormDialogState extends State<ItemOrderedFormDialog> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                DropdownMenu<int>(
-                  focusNode: _itemLabelFocusNode,
-                  controller: _idiSearchController,
-                  initialSelection: _selectedItemId,
-                  width: 720,
-                  enableFilter: true,
-                  enableSearch: true,
-                  requestFocusOnTap: true,
-                  label: const Text('Bezeichnung'),
-                  searchCallback: (entries, query) {
-                    final normalizedQuery = query.trim().toLowerCase();
-                    if (normalizedQuery.isEmpty) {
-                      return null;
-                    }
-                    for (var index = 0; index < entries.length; index++) {
-                      final value = entries[index].value;
-                      final item = widget.availableItems.cast<ItemCatalogueRow?>().firstWhere(
-                            (row) => row?.icId == value,
-                            orElse: () => null,
-                          );
-                      if (item == null) {
-                        continue;
-                      }
-                      if (_itemDropdownSearchText(item).contains(normalizedQuery)) {
-                        return index;
-                      }
-                    }
-                    return null;
-                  },
-                  filterCallback: (entries, query) {
-                    final normalizedQuery = query.trim().toLowerCase();
-                    if (normalizedQuery.isEmpty) {
-                      return entries;
-                    }
-                    return entries.where((entry) {
-                      final value = entry.value;
-                      final item = widget.availableItems.cast<ItemCatalogueRow?>().firstWhere(
-                            (row) => row?.icId == value,
-                            orElse: () => null,
-                          );
-                      if (item == null) {
-                        return false;
-                      }
-                      return _itemDropdownSearchText(item).contains(normalizedQuery);
-                    }).toList();
-                  },
-                  dropdownMenuEntries: [
-                    for (final item in widget.availableItems)
-                      DropdownMenuEntry<int>(
-                        value: item.icId,
-                        label: _itemDropdownLabel(item),
-                      ),
-                  ],
-                  onSelected: _onItemSelected,
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _isFreeTextPosition,
+                  title: const Text('Freitextposition (nicht im Artikelkatalog)'),
+                  onChanged: (value) => _toggleFreeTextPosition(value ?? false),
                 ),
-                if (_selectedItemId == null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      'Bitte einen Artikel auswählen.',
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                        fontSize: 12,
+                if (_isFreeTextPosition)
+                  _field(
+                    _freeTextLabelController,
+                    'Freitext-Bezeichnung',
+                    validator: (value) {
+                      if ((value ?? '').trim().isEmpty) {
+                        return 'Bitte eine Bezeichnung eingeben.';
+                      }
+                      return null;
+                    },
+                  )
+                else ...[
+                  DropdownMenu<int>(
+                    focusNode: _itemLabelFocusNode,
+                    controller: _idiSearchController,
+                    initialSelection: _selectedItemId,
+                    width: 720,
+                    enableFilter: true,
+                    enableSearch: true,
+                    requestFocusOnTap: true,
+                    label: const Text('Bezeichnung'),
+                    searchCallback: (entries, query) {
+                      final normalizedQuery = query.trim().toLowerCase();
+                      if (normalizedQuery.isEmpty) {
+                        return null;
+                      }
+                      for (var index = 0; index < entries.length; index++) {
+                        final value = entries[index].value;
+                        final item = widget.availableItems.cast<ItemCatalogueRow?>().firstWhere(
+                              (row) => row?.icId == value,
+                              orElse: () => null,
+                            );
+                        if (item == null) {
+                          continue;
+                        }
+                        if (_itemDropdownSearchText(item).contains(normalizedQuery)) {
+                          return index;
+                        }
+                      }
+                      return null;
+                    },
+                    filterCallback: (entries, query) {
+                      final normalizedQuery = query.trim().toLowerCase();
+                      if (normalizedQuery.isEmpty) {
+                        return entries;
+                      }
+                      return entries.where((entry) {
+                        final value = entry.value;
+                        final item = widget.availableItems.cast<ItemCatalogueRow?>().firstWhere(
+                              (row) => row?.icId == value,
+                              orElse: () => null,
+                            );
+                        if (item == null) {
+                          return false;
+                        }
+                        return _itemDropdownSearchText(item).contains(normalizedQuery);
+                      }).toList();
+                    },
+                    dropdownMenuEntries: [
+                      for (final item in widget.availableItems)
+                        DropdownMenuEntry<int>(
+                          value: item.icId,
+                          label: _itemDropdownLabel(item),
+                        ),
+                    ],
+                    onSelected: _onItemSelected,
+                  ),
+                  if (_selectedItemId == null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        'Bitte einen Artikel auswählen.',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
-                  ),
+                ],
                 const SizedBox(height: 12),
                 _field(
                   _descriptionController,
@@ -708,7 +756,7 @@ class _ItemOrderedFormDialogState extends State<ItemOrderedFormDialog> {
                 ),
                 const SizedBox(height: 12),
                 _row2(
-                  _field(_htsController, 'HTS Code', readOnly: true),
+                  _field(_htsController, 'HTS Code', readOnly: !_isFreeTextPosition),
                   _field(_colorController, 'Farbe'),
                 ),
                 const SizedBox(height: 12),
@@ -905,38 +953,48 @@ class _ItemOrderedFormDialogState extends State<ItemOrderedFormDialog> {
               return;
             }
 
-            if (_selectedItemId == null) {
+            if (!_isFreeTextPosition && _selectedItemId == null) {
               setState(() {});
               return;
             }
 
-            final selected = widget.availableItems.firstWhere(
-              (item) => item.icId == _selectedItemId,
-            );
+            final selected = _isFreeTextPosition
+                ? null
+                : widget.availableItems.firstWhere(
+                    (item) => item.icId == _selectedItemId,
+                  );
 
             final descriptionText = _descriptionController.text.trim();
             final existingDe = widget.initialValue?.ioDescriptionDeLong ?? '';
             final existingEn = widget.initialValue?.ioDescriptionEnLong ?? '';
             final descriptionDe = _isOrderLanguageDe ? descriptionText : existingDe;
             final descriptionEn = _isOrderLanguageDe ? existingEn : descriptionText;
+            final freeTextLabel = _freeTextLabelController.text.trim();
+            final ioIdi = _isFreeTextPosition
+                ? (freeTextLabel.isEmpty ? '-' : freeTextLabel)
+                : selected!.icIdi;
 
             final result = ItemOrderedRow(
               ioId: widget.initialValue?.ioId,
               ioOrderId: _orderIdController.text.trim(),
               ioPos: _parseInt(_posController, fallback: widget.initialPos),
               ioQuantity: _parseInt(_quantityController, fallback: 1),
-              ioItemId: _selectedItemId!,
-              ioIdi: selected.icIdi,
+              ioItemId: _isFreeTextPosition ? 0 : _selectedItemId!,
+              ioIdi: ioIdi,
               ioDescriptionDeLong: descriptionDe,
               ioDescriptionEnLong: descriptionEn,
-              ioHts: selected.icHts.trim().isEmpty ? '-' : selected.icHts.trim(),
+              ioHts: _isFreeTextPosition
+                  ? (_htsController.text.trim().isEmpty ? '-' : _htsController.text.trim())
+                  : (selected!.icHts.trim().isEmpty ? '-' : selected.icHts.trim()),
               ioColor: _colorController.text.trim().isEmpty ? '-' : _colorController.text.trim(),
               ioUnitPrice: _parseDecimal(_unitPriceController),
               ioDiscount: _roundToOneDecimal(_parseDiscountPercent()),
               ioTotalPrice: _parseDecimal(_totalPriceController),
               ioItemWeight: _parseDecimal(_itemWeightController),
               ioTotalWeight: _parseDecimal(_totalWeightController),
-              ioPhoto: selected.icImagePath.trim().isEmpty ? '-' : selected.icImagePath.trim(),
+              ioPhoto: _isFreeTextPosition
+                  ? '-'
+                  : (selected!.icImagePath.trim().isEmpty ? '-' : selected.icImagePath.trim()),
               ioReturned: _returned ? 1 : 0,
                 ioReturnedDate: _returned
                   ? (_hasReturnedDate

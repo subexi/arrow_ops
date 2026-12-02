@@ -7,8 +7,11 @@ import 'package:file_selector/file_selector.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart' show DataCell, DataRow;
 // ignore: deprecated_member_use
-import 'package:flutter/material.dart' as flutter_material show Material, MaterialType;
-import 'package:material_ui/material_ui.dart' hide DataCell, DataColumn, DataRow;
+import 'package:flutter/material.dart'
+    as flutter_material
+    show Material, MaterialType;
+import 'package:material_ui/material_ui.dart'
+    hide DataCell, DataColumn, DataRow;
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -357,33 +360,59 @@ class _PartsProcurementPageState extends State<PartsProcurementPage> {
     );
   }
 
-  Future<void> _duplicateSelectedRow() async {
-    final selected = _selectedRow;
-    if (selected == null) {
+  Future<void> _duplicateSelectedRows() async {
+    final selectedRows = _rows
+        .where((row) => _selectedIds.contains(row.ppId))
+        .toList(growable: false);
+    if (selectedRows.isEmpty) {
       return;
     }
 
     try {
-      final nextId = await _repository.nextId();
-      final duplicated = selected.copyWith(ppId: nextId);
-      await _repository.save(duplicated);
-      _applySavedRow(duplicated);
+      var nextId = await _repository.nextId();
+      final duplicatedRows = <PartsProcurementRow>[];
+      for (final selected in selectedRows) {
+        final duplicated = selected.copyWith(ppId: nextId);
+        await _repository.save(duplicated);
+        duplicatedRows.add(duplicated);
+        nextId += 1;
+      }
+
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Eintrag dupliziert')));
+
+      setState(() {
+        _rows = [..._rows, ...duplicatedRows];
+        _selectedIds = duplicatedRows.map((row) => row.ppId).toSet();
+        _selectedId = duplicatedRows.last.ppId;
+      });
+
+      if (!mounted) {
+        return;
+      }
+      final duplicatedCount = duplicatedRows.length;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            duplicatedCount == 1
+                ? 'Eintrag dupliziert'
+                : '$duplicatedCount Einträge dupliziert',
+          ),
+        ),
+      );
     } catch (error) {
       if (!mounted) {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Eintrag konnte nicht dupliziert werden')),
+        const SnackBar(
+          content: Text('Ausgewählte Einträge konnten nicht dupliziert werden'),
+        ),
       );
       _showErrorDialog(
         'Duplizieren fehlgeschlagen',
-        'Eintrag konnte nicht dupliziert werden:\n\n$error',
+        'Ausgewählte Einträge konnten nicht dupliziert werden:\n\n$error',
       );
     }
   }
@@ -1201,9 +1230,9 @@ class _PartsProcurementPageState extends State<PartsProcurementPage> {
                   label: const Text('Tabellenende'),
                 ),
                 FilledButton.tonalIcon(
-                  onPressed: _loading || _selectedRow == null
+                  onPressed: _loading || _selectedIds.isEmpty
                       ? null
-                      : _duplicateSelectedRow,
+                      : _duplicateSelectedRows,
                   icon: const Icon(Icons.copy_all_outlined),
                   label: const Text('Kopieren'),
                 ),

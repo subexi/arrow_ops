@@ -10,7 +10,9 @@ import 'package:flutter/foundation.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart' show DataCell, DataRow, DataTableSource;
 // ignore: deprecated_member_use
-import 'package:flutter/material.dart' as flutter_material show Material, MaterialType;
+import 'package:flutter/material.dart'
+    as flutter_material
+    show Material, MaterialType;
 import 'package:material_ui/material_ui.dart'
     hide DataCell, DataColumn, DataRow, DataTableSource;
 import 'package:flutter/services.dart';
@@ -327,6 +329,7 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
     if (selected == null) {
       return;
     }
+
     final editDialogStopwatch = Stopwatch()..start();
     final edited = await showDialog<IncomingInvoiceRow>(
       context: context,
@@ -367,6 +370,46 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
         SnackBar(
           content: Text('Eintrag konnte nicht gespeichert werden: $error'),
         ),
+      );
+    }
+  }
+
+  Future<void> _copySelectedRow() async {
+    final selected = _selectedRow;
+    if (selected == null) {
+      return;
+    }
+    final nextId = await _repository.nextId();
+    if (!mounted) {
+      return;
+    }
+
+    final copied = await showDialog<IncomingInvoiceRow>(
+      context: context,
+      builder: (_) => IncomingInvoiceFormDialog(
+        nextId: nextId,
+        initialValue: selected,
+        useNextId: true,
+        title: 'Rechnungseingang kopieren',
+        nameOptions: _options.names,
+        usageOptions: _options.usages,
+        kat1Options: _options.kat1Values,
+        kat2Options: _options.kat2Values,
+        countryOptions: _options.countries,
+      ),
+    );
+    if (copied == null) {
+      return;
+    }
+    try {
+      await _repository.save(copied);
+      _applySavedRow(copied);
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Eintrag konnte nicht kopiert werden: $error')),
       );
     }
   }
@@ -1116,6 +1159,13 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
                 FilledButton.tonalIcon(
                   onPressed: _loading || _selectedRow == null
                       ? null
+                      : _copySelectedRow,
+                  icon: const Icon(Icons.copy_outlined),
+                  label: const Text('Kopieren'),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: _loading || _selectedRow == null
+                      ? null
                       : _deleteSelectedRow,
                   icon: const Icon(Icons.delete_outline),
                   label: const Text('Löschen'),
@@ -1218,7 +1268,7 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
                         child: flutter_material.Material(
                           type: flutter_material.MaterialType.transparency,
                           child: PaginatedDataTable2(
-                            minWidth: 1450,
+                            minWidth: 1650,
                             sortColumnIndex: _sortColumnIndex,
                             sortAscending: _sortAscending,
                             headingRowHeight: 64,
@@ -1244,12 +1294,12 @@ class _IncomingInvoicePageState extends State<IncomingInvoicePage>
                               _column('Name', 1, fixedWidth: 240),
                               _column('Verwendung', 2, fixedWidth: 240),
                               _column('Kat1', 3, fixedWidth: 180),
-                              _column('Kat2', 4, fixedWidth: 180),
-                              _column('Land', 5),
-                              _column('Brutto', 6),
-                              _column('MwSt-Satz', 7),
-                              _column('Netto', 8),
-                              _column('MwSt', 9),
+                              _column('Kat2', 4, fixedWidth: 220),
+                              _column('Land', 5, fixedWidth: 140),
+                              _column('Brutto', 6, fixedWidth: 120),
+                              _column('MwSt-Satz', 7, fixedWidth: 140),
+                              _column('Netto', 8, fixedWidth: 120),
+                              _column('MwSt', 9, fixedWidth: 120),
                             ],
                             source: tableSource,
                           ),
